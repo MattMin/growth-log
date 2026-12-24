@@ -9,12 +9,20 @@ A web app for recording and tracking baby growth data, supporting height, weight
 - **Baby Management** — Add multiple babies with name, birth date, gender; supports corrected age for premature babies and custom avatars
 - **Growth Data Recording** — Record weight (kg), height (cm), head circumference (cm); supports editing and deleting
 - **Growth Charts** — Chart.js-based charts overlaid with WHO / CDC percentile references (P1–P99); P3/P50/P97 labels on the right; X-axis auto-adapts to data range
-- **Growth Standards** — WHO (0–18y weight/height, 0–5y head circumference) and CDC (0–18y weight/height, 0–3y head circumference)
+- **Growth Standards** — WHO (weight 0–10y, length/height 0–18y, head circumference 0–5y) and CDC (weight and length/height 0–18y, head circumference 0–3y)
 - **CSV Import/Export** — Bulk import historical data or export backups; format: `Date, Weight (kg), Height (cm), Head Circumference (cm)`
-- **Import by ID** — Share a baby's UUID to import data on another device; supports shared-data mode and independent-copy mode
+- **Import by ID** — Use a single-use share ID on a new device; supports shared-data mode and independent-copy mode
 - **Dark / Light Mode** — Follows system preference or manual toggle
 - **Supabase Cloud Sync** — Store data via Supabase for cross-platform sync; falls back to localStorage when not configured
 - **Vercel Deployment** — One-click deploy to Vercel
+
+## Growth references and verification
+
+The [source manifest](scripts/growth-sources.json) pins files and SHA-256 hashes from [WHO Child Growth Standards](https://www.who.int/tools/child-growth-standards/standards), [WHO 2007](https://www.who.int/tools/growth-reference-data-for-5to19-years) and [CDC 2000](https://www.cdc.gov/growthcharts/cdc-data-files.htm). The app retains its 18-year cap.
+
+Charts and lists use elapsed days divided by 30.4375. Calendar and corrected ages appear separately on the profile card. WHO uses daily and monthly LMS values through 60 months, then monthly values. CDC retains half-month knots and switches to child tables at 24 months. Both assume recumbent length before 24 months and standing height thereafter. Records do not store posture. We interpolate LMS parameters between knots and report no percentile outside the reference range.
+
+Run `npm test` offline with Node.js 22.12+. Use Python 3.9+ with openpyxl and run `python3 scripts/generate-growth.py --check` to verify downloads, published percentile columns and the generated JSON. Omit `--check` to regenerate. Add `--cache DIR` to read local files named as in the manifest.
 
 ## Tech Stack
 
@@ -60,41 +68,9 @@ Set the following variables:
 - `NEXT_PUBLIC_SUPABASE_URL` — Project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Anonymous key (anon key)
 
-### Database Schema
+### Access and migration
 
-Run the following SQL in the Supabase SQL Editor:
-
-```sql
--- Babies table
-create table babies (
-  id uuid primary key default gen_random_uuid(),
-  name text not null,
-  birth_date date not null,
-  gender text not null check (gender in ('male', 'female')),
-  premature_birth_date date,
-  avatar text,
-  created_at timestamptz default now()
-);
-
--- Growth records table
-create table growth_records (
-  id uuid primary key default gen_random_uuid(),
-  baby_id uuid not null references babies(id) on delete cascade,
-  date date not null,
-  weight numeric,
-  height numeric,
-  head_circumference numeric,
-  created_at timestamptz default now()
-);
-
-create index idx_growth_records_baby_id on growth_records(baby_id);
-
-alter table babies enable row level security;
-alter table growth_records enable row level security;
-
-create policy "Allow all access to babies" on babies for all using (true) with check (true);
-create policy "Allow all access to growth_records" on growth_records for all using (true) with check (true);
-```
+Follow the [Supabase setup and migration guide](supabase/README.md). During maintenance, run [01-access.sql](supabase/01-access.sql), enable anonymous sign-ins, then switch clients. Bind each verified legacy owner with [02-bind-owner.sql](supabase/02-bind-owner.sql). A baby UUID can only restore existing access. A share ID allows one import within 24 hours. A recovery ID transfers ownership and must be kept private. Never restore the legacy open policies.
 
 When Supabase is not configured, the app automatically uses browser localStorage.
 

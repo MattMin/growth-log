@@ -8,9 +8,12 @@ export function getSupabase(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!url || !anonKey) return null;
+  if (!url && !anonKey) return null;
+  if (!url || !anonKey) throw new Error('Supabase 配置不完整');
 
-  supabase = createClient(url, anonKey);
+  supabase = createClient(url, anonKey, {
+    auth: { detectSessionInUrl: false, persistSession: true, autoRefreshToken: true },
+  });
   return supabase;
 }
 

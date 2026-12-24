@@ -4,37 +4,26 @@ import { Baby } from '@/lib/types';
 import { useState, useEffect, useRef } from 'react';
 
 interface BabyFormProps {
+  saving?: boolean;
   baby?: Baby | null;
   onSave: (baby: Baby) => void;
   onCancel: () => void;
 }
 
-export default function BabyForm({ baby, onSave, onCancel }: BabyFormProps) {
-  const [name, setName] = useState('');
-  const [birthDate, setBirthDate] = useState('');
-  const [gender, setGender] = useState<'male' | 'female'>('male');
-  const [prematureBirthDate, setPrematureBirthDate] = useState('');
-  const [isPremature, setIsPremature] = useState(false);
-  const [avatar, setAvatar] = useState<string | undefined>(undefined);
+export default function BabyForm({ saving, baby, onSave, onCancel }: BabyFormProps) {
+  const [name, setName] = useState(baby?.name ?? '');
+  const [birthDate, setBirthDate] = useState(baby?.birthDate ?? '');
+  const [gender, setGender] = useState<'male' | 'female'>(baby?.gender ?? 'male');
+  const [prematureBirthDate, setPrematureBirthDate] = useState(baby?.prematureBirthDate ?? '');
+  const [isPremature, setIsPremature] = useState(Boolean(baby?.prematureBirthDate));
+  const [newAvatar, setAvatar] = useState<string>();
+  const avatar = newAvatar ?? baby?.avatar;
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = ''; };
   }, []);
-
-  useEffect(() => {
-    if (baby) {
-      setName(baby.name);
-      setBirthDate(baby.birthDate);
-      setGender(baby.gender);
-      setAvatar(baby.avatar);
-      if (baby.prematureBirthDate) {
-        setIsPremature(true);
-        setPrematureBirthDate(baby.prematureBirthDate);
-      }
-    }
-  }, [baby]);
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -73,7 +62,7 @@ export default function BabyForm({ baby, onSave, onCancel }: BabyFormProps) {
       birthDate,
       gender,
       prematureBirthDate: isPremature ? prematureBirthDate : undefined,
-      avatar,
+      avatar: baby?.id ? newAvatar : avatar,
     });
   };
 
@@ -81,13 +70,13 @@ export default function BabyForm({ baby, onSave, onCancel }: BabyFormProps) {
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm">
       <div className="bg-white dark:bg-gray-800 w-full sm:w-96 sm:rounded-2xl rounded-t-2xl p-6 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-6">
-          <button onClick={onCancel} className="text-blue-500 dark:text-blue-400">取消</button>
+          <button disabled={saving} onClick={onCancel} className="text-blue-500 dark:text-blue-400">取消</button>
           <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100">
             {baby ? '编辑宝宝' : '添加宝宝'}
           </h2>
           <button
             onClick={handleSubmit}
-            disabled={!name || !birthDate}
+            disabled={saving || !name.trim() || !birthDate}
             className="text-blue-500 dark:text-blue-400 font-semibold disabled:opacity-40"
           >
             完成

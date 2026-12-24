@@ -81,6 +81,8 @@ export default function CsvImport({ babyId, onImport, onCancel }: CsvImportProps
     setImporting(true);
     try {
       await onImport(preview);
+    } catch {
+      setError('导入未完成，部分记录可能已保存。请检查权限并刷新核对。');
     } finally {
       setImporting(false);
     }

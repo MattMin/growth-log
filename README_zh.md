@@ -9,12 +9,21 @@
 - **宝宝管理** — 添加多个宝宝，记录姓名、出生日期、性别，支持早产儿矫正月龄，支持自定义头像
 - **成长数据记录** — 记录体重 (kg)、身高 (cm)、头围 (cm)，支持编辑和删除
 - **生长曲线图** — 基于 Chart.js，叠加 WHO / CDC 百分位参考线 (P1–P99)，图表右侧直接标注 P3/P50/P97 数值，X 轴自动适配数据范围
-- **生长标准** — WHO 标准 (0-18 岁体重/身高, 0-5 岁头围) 和 CDC 标准 (0-18 岁体重/身高, 0-3 岁头围)
+- **生长标准** — WHO（体重 0–10 岁，身长/身高 0–18 岁，头围 0–5 岁）和 CDC（体重、身长/身高 0–18 岁，头围 0–3 岁）
 - **CSV 导入/导出** — 批量导入历史数据或导出备份，格式：`Date, Weight (kg), Height (cm), Head Circumference (cm)`
-- **通过 ID 导入** — 分享宝宝 UUID 即可在其他设备导入数据，支持同步模式（共享数据）和独立副本模式
+- **通过 ID 导入** — 在新设备使用一次性分享 ID 导入数据，支持同步模式（共享数据）和独立副本模式
 - **深色 / 浅色模式** — 跟随系统偏好或手动切换
 - **Supabase 云同步** — 通过 Supabase 存储数据，支持跨平台数据同步；未配置时自动使用 localStorage
 - **Vercel 部署** — 开箱即用，支持一键部署到 Vercel
+
+## 生长参考数据与验证
+
+参考数据来自 [WHO 儿童生长标准](https://www.who.int/tools/child-growth-standards/standards)、[WHO 2007](https://www.who.int/tools/growth-reference-data-for-5to19-years) 和 [CDC 2000](https://www.cdc.gov/growthcharts/cdc-data-files.htm)。项目保留 18 岁的展示上限。原始文件链接和 SHA-256 见 [来源清单](scripts/growth-sources.json)。
+
+- 图表和列表将出生日至测量日的实际天数除以 30.4375，按实际月龄计算。首页按日历显示年龄，早产儿另显示从预产日起算的校正年龄。
+- WHO 前 60 个月使用逐日及整月 LMS 参数，此后使用月表。CDC 保留半月节点，体重和身高在 24 月龄切换到儿童表。两套标准均假定 24 月龄前测量卧位身长，之后测量站立身高。历史记录未存储测量姿势。
+- 节点间线性插值 L、M、S，再计算标准正态百分位。超出参考年龄或数据无效时显示「—」。低于 P1 或高于 P99 仅标记范围。
+- 使用 Node.js 22.12+ 运行 `npm test` 进行离线测试。使用 Python 3.9+ 和 openpyxl 运行 `python3 scripts/generate-growth.py --check` 下载原表、校验摘要及官方百分位列，并对照仓库内的 JSON。去掉 `--check` 可重新生成。已有按清单命名的源文件时可加 `--cache 目录` 离线验证。
 
 ## 技术栈
 
@@ -60,44 +69,9 @@ cp .env.local.example .env.local
 - `NEXT_PUBLIC_SUPABASE_URL` — 项目 URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — 匿名密钥 (anon key)
 
-### 数据库表结构
+### 权限与旧数据迁移
 
-在 Supabase SQL Editor 中执行以下 SQL 创建所需表：
-
-```sql
--- 宝宝信息表
-create table babies (
-  id uuid primary key default gen_random_uuid(),
-  name text not null,
-  birth_date date not null,
-  gender text not null check (gender in ('male', 'female')),
-  premature_birth_date date,
-  avatar text,
-  created_at timestamptz default now()
-);
-
--- 成长记录表
-create table growth_records (
-  id uuid primary key default gen_random_uuid(),
-  baby_id uuid not null references babies(id) on delete cascade,
-  date date not null,
-  weight numeric,
-  height numeric,
-  head_circumference numeric,
-  created_at timestamptz default now()
-);
-
--- 为按宝宝查询记录创建索引
-create index idx_growth_records_baby_id on growth_records(baby_id);
-
--- 开启 Row Level Security (RLS) —— 使用 anon key 时需要允许访问
-alter table babies enable row level security;
-alter table growth_records enable row level security;
-
--- 允许匿名读写（如需更严格的权限控制请自行调整）
-create policy "Allow all access to babies" on babies for all using (true) with check (true);
-create policy "Allow all access to growth_records" on growth_records for all using (true) with check (true);
-```
+请按 [Supabase 配置和迁移指南](supabase/README.md) 操作。维护期间执行 [01-access.sql](supabase/01-access.sql)，开启匿名登录并切换新版客户端。已有宝宝需核实归属后逐个执行 [02-bind-owner.sql](supabase/02-bind-owner.sql)。旧 UUID 仅供已有成员重新显示。新设备使用分享 ID，所有者另存恢复 ID。
 
 未配置 Supabase 时，应用会自动使用浏览器 localStorage 存储数据。
 

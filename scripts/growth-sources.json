@@ -1,0 +1,94 @@
+{
+  "weight.csv": {
+    "url": "https://www.cdc.gov/growthcharts/data/zscore/wtage.csv",
+    "sha256": "3406c9d125bcb69c062a9e84eb8c0209bfe9346542bdc1d308643750dcc241b7"
+  },
+  "height.csv": {
+    "url": "https://www.cdc.gov/growthcharts/data/zscore/statage.csv",
+    "sha256": "45130d2a9d7c50c54a47e7ba626b66c61d4554bc2d901198cedd9419a53f7251"
+  },
+  "infant-weight.csv": {
+    "url": "https://www.cdc.gov/growthcharts/data/zscore/wtageinf.csv",
+    "sha256": "73221dd4de82eb9a70c1e6dd45c9b9e285fa1a3d7fff4971c3b85c1be6e5feed"
+  },
+  "length.csv": {
+    "url": "https://www.cdc.gov/growthcharts/data/zscore/lenageinf.csv",
+    "sha256": "a334b86bc0ecde80d12cdc172dde17b4390ca53ac372b26dd0d72d8502ac2687"
+  },
+  "head.csv": {
+    "url": "https://www.cdc.gov/growthcharts/data/zscore/hcageinf.csv",
+    "sha256": "bf7e2d7af8fdb336f0b159e480414842136da960ea6a730b7e73d1060b4549e9"
+  },
+  "older-weight-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/growth-reference-5-19-years/weight-for-age-(5-10-years)/hfa-girls-perc-who2007-exp_6040a43e-81da-48fa-a2d4-5c856fe4fe71.xlsx?sfvrsn=5c5825c4_4",
+    "sha256": "3a2c217d6220f53d55c366f7661ab07f6f241e0653849f04165ba45f342bea0b"
+  },
+  "older-weight-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/growth-reference-5-19-years/weight-for-age-(5-10-years)/hfa-boys-perc-who2007-exp_07eb5053-9a09-4910-aa6b-c7fb28012ce6.xlsx?sfvrsn=97ab852c_4",
+    "sha256": "33ebb6e89e64599d093fc78091941047881793a0baed79ce3528749588ad397b"
+  },
+  "older-height-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/growth-reference-5-19-years/height-for-age-(5-19-years)/hfa-girls-perc-who2007-exp.xlsx?sfvrsn=7a910e5d_2",
+    "sha256": "0f04c643731981f92f0069475bbcc39451fc5ce937b5de2c8da6fa20bf5dff3c"
+  },
+  "older-height-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/growth-reference-5-19-years/height-for-age-(5-19-years)/hfa-boys-perc-who2007-exp.xlsx?sfvrsn=27f20eb1_2",
+    "sha256": "9aaf9f08039f84c64d1a1c95b94286cbe0e87e43409fcd009e5fe0cc67ac66ea"
+  },
+  "weight-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/weight-for-age/tab_wfa_girls_p_0_5.xlsx?sfvrsn=666fe445_7",
+    "sha256": "cab683c68f937cec0fa8c80a601c4784d5f98230d787a20678d217db98f12f0e"
+  },
+  "weight-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/weight-for-age/tab_wfa_boys_p_0_5.xlsx?sfvrsn=a0b3ed5_7",
+    "sha256": "675e1516ffcdf6273b1cc1370fa34e533d3bd84dfd31fdba93ebc457d907032a"
+  },
+  "length-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/tab_lhfa_girls_p_0_2.xlsx?sfvrsn=770a5ab8_9",
+    "sha256": "e5bb11c8ee05f868b3780d728f607d8d5e3234e3952af3b40a24152361127c3a"
+  },
+  "height-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/tab_lhfa_girls_p_2_5.xlsx?sfvrsn=5716360d_9",
+    "sha256": "21153dfdf1678cb76f157403fe347a52195a84d8e8d4e9478dafb964c4ac28a4"
+  },
+  "length-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/tab_lhfa_boys_p_0_2.xlsx?sfvrsn=308931b2_12",
+    "sha256": "95e41206d516a8f895e26bae7139ea8d46a3191528e320e38d5a3afae6557a6c"
+  },
+  "height-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/tab_lhfa_boys_p_2_5.xlsx?sfvrsn=d6758a88_9",
+    "sha256": "3b9e55aba82de5e09cd5c9b6d847f28b74bc6b8000db44a04d8e9099d9930490"
+  },
+  "head-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/head-circumference-for-age/tab_hcfa_girls_p_0_5.xlsx?sfvrsn=ad755200_5",
+    "sha256": "ead0951a6ef04c5f23c95df79969d7a9166e908516c0e53a38b63b8d47eec20a"
+  },
+  "head-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/head-circumference-for-age/tab_hcfa_boys_p_0_5.xlsx?sfvrsn=d6284c4c_5",
+    "sha256": "207c68554ebae455ded190bce37745af435ce6de155444c99883a07f39ee93d1"
+  },
+  "daily-weight-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/weight-for-age/expanded-tables/wfa-girls-percentiles-expanded-tables.xlsx?sfvrsn=54cfa5e8_9",
+    "sha256": "5bdfd79de222d0f660c1662adc02995e879374f5b3260571a357a2ec771da629"
+  },
+  "daily-weight-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/weight-for-age/expanded-tables/wfa-boys-percentiles-expanded-tables.xlsx?sfvrsn=c2f79259_11",
+    "sha256": "c4e251201c6cd352fbdd7797a7a298aff8c78b7525bd242fedec4494f3ccb095"
+  },
+  "daily-height-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/expandable-tables/lhfa-girls-percentiles-expanded-tables.xlsx?sfvrsn=478569a5_9",
+    "sha256": "92b5b0306d87f32eeb1d0c68f32aceda55121ff9a2600af517ba2a5b8dc84851"
+  },
+  "daily-height-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/length-height-for-age/expandable-tables/lhfa-boys-percentiles-expanded-tables.xlsx?sfvrsn=bc36d818_9",
+    "sha256": "8e163405223fcdf749f6689a8b8233d15182117c8a8b87f46c957fcfc498c7f2"
+  },
+  "daily-head-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/head-circumference-for-age/expanded-tables/hcfa-girls-percentiles-expanded-tables.xlsx?sfvrsn=71b282d1_13",
+    "sha256": "3e097ab1c73c9b376faea2bde2f10de761efbde486c9d6092a8ef63d21f2a5ff"
+  },
+  "daily-head-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/head-circumference-for-age/expanded-tables/hcfa-boys-percentiles-expanded-tables.xlsx?sfvrsn=c266c88f_7",
+    "sha256": "3e4d401a557841a93d56d552889d2778e4ad4e42585c8d768f5514aaf65979ff"
+  }
+}

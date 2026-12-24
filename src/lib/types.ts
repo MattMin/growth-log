@@ -1,4 +1,5 @@
 export interface Baby {
+  role?: 'owner' | 'editor';
   id?: string; // UUID, primary key in supabase
   recordName?: string; // deprecated, kept for localStorage compat
   name: string;

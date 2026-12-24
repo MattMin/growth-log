@@ -1,6 +1,7 @@
 'use client';
 
 import { Baby } from '@/lib/types';
+import { calendarAge, localDate } from '@/lib/calendar-age';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
@@ -8,72 +9,16 @@ interface BabyCardProps {
   baby: Baby;
   onEdit: (baby: Baby) => void;
   onDelete: (id: string) => void;
-  showCopyId?: boolean;
+  onManage?: () => void;
   loadAvatar?: (babyId: string) => Promise<string | undefined>;
 }
 
-function calculateAge(birthDate: string): string {
-  const birth = new Date(birthDate);
-  const now = new Date();
-  let years = now.getFullYear() - birth.getFullYear();
-  let months = now.getMonth() - birth.getMonth();
-  let days = now.getDate() - birth.getDate();
-
-  if (days < 0) {
-    months--;
-    const lastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
-    days += lastMonth.getDate();
-  }
-  if (months < 0) {
-    years--;
-    months += 12;
-  }
-
-  const parts: string[] = [];
-  if (years > 0) parts.push(`${years} 年`);
-  if (months > 0) parts.push(`${months} 月`);
-  parts.push(`${days} 天`);
-  return parts.join(' ');
-}
-
-function calculateCorrectedAge(birthDate: string, prematureBirthDate: string): string | null {
-  const actual = new Date(birthDate);
-  const expected = new Date(prematureBirthDate);
-  const diffDays = Math.floor((expected.getTime() - actual.getTime()) / (1000 * 60 * 60 * 24));
-  if (diffDays <= 0) return null;
-  
-  const now = new Date();
-  const correctedDate = new Date(now.getTime() - diffDays * 24 * 60 * 60 * 1000);
-  const correctedBirth = new Date(birthDate);
-  
-  let years = correctedDate.getFullYear() - correctedBirth.getFullYear();
-  let months = correctedDate.getMonth() - correctedBirth.getMonth();
-  let days = correctedDate.getDate() - correctedBirth.getDate();
-
-  const totalCorrectedDays = Math.floor((now.getTime() - actual.getTime()) / (1000 * 60 * 60 * 24)) - diffDays;
-  if (totalCorrectedDays < 0) return '尚未到预产期';
-
-  if (days < 0) {
-    months--;
-    const lastMonth = new Date(correctedDate.getFullYear(), correctedDate.getMonth(), 0);
-    days += lastMonth.getDate();
-  }
-  if (months < 0) {
-    years--;
-    months += 12;
-  }
-
-  const parts: string[] = [];
-  if (years > 0) parts.push(`${years}年`);
-  if (months > 0) parts.push(`${months}月`);
-  parts.push(`${days}天`);
-  return parts.join('');
-}
-
-export default function BabyCard({ baby, onEdit, onDelete, showCopyId, loadAvatar }: BabyCardProps) {
-  const age = calculateAge(baby.birthDate);
-  const correctedAge = baby.prematureBirthDate
-    ? calculateCorrectedAge(baby.birthDate, baby.prematureBirthDate)
+export default function BabyCard({ baby, onEdit, onDelete, onManage, loadAvatar }: BabyCardProps) {
+  const today = localDate();
+  const age = calendarAge(baby.birthDate, today);
+  const dueDate = baby.prematureBirthDate;
+  const correctedAge = dueDate && dueDate > baby.birthDate
+    ? (today < dueDate ? '尚未到预产期' : calendarAge(dueDate, today))
     : null;
 
   const babyKey = baby.id || baby.recordName || '';
@@ -84,24 +29,17 @@ export default function BabyCard({ baby, onEdit, onDelete, showCopyId, loadAvata
   const currentXRef = useRef(0);
   const isDraggingRef = useRef(false);
   const isVerticalRef = useRef(false);
-  const [copied, setCopied] = useState(false);
-  const [avatarSrc, setAvatarSrc] = useState<string | undefined>(baby.avatar);
-  const [shouldLoadAvatar, setShouldLoadAvatar] = useState(false);
+  const [loaded, setLoaded] = useState<string>();
+  const avatarSrc = baby.avatar ?? loaded;
+  const [shouldLoadAvatar, setShouldLoadAvatar] = useState(() => typeof IntersectionObserver === 'undefined');
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   const ACTION_WIDTH = 140;
 
   useEffect(() => {
-    setAvatarSrc(baby.avatar);
-  }, [baby.avatar, baby.id, baby.recordName]);
-
-  useEffect(() => {
     if (avatarSrc || !babyKey || !loadAvatar) return;
 
-    if (typeof IntersectionObserver === 'undefined') {
-      setShouldLoadAvatar(true);
-      return;
-    }
+    if (typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -126,7 +64,7 @@ export default function BabyCard({ baby, onEdit, onDelete, showCopyId, loadAvata
     let active = true;
     loadAvatar(babyKey).then((loadedAvatar) => {
       if (active && loadedAvatar) {
-        setAvatarSrc(loadedAvatar);
+        setLoaded(loadedAvatar);
       }
     });
 
@@ -182,23 +120,12 @@ export default function BabyCard({ baby, onEdit, onDelete, showCopyId, loadAvata
     setSwiped(false);
   };
 
-  const handleCopyId = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!babyKey) return;
+  const handleCopyId = async () => {
     try {
       await navigator.clipboard.writeText(babyKey);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      alert('已复制宝宝 ID，仅已授权设备可使用。新设备请使用分享 ID。');
     } catch {
-      const ta = document.createElement('textarea');
-      ta.value = babyKey;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      prompt('宝宝 ID（仅已授权设备可使用）', babyKey);
     }
   };
 
@@ -207,7 +134,7 @@ export default function BabyCard({ baby, onEdit, onDelete, showCopyId, loadAvata
       {/* Action buttons behind */}
       <div className="absolute right-0 top-0 bottom-0 flex items-stretch" style={{ width: ACTION_WIDTH }}>
         <button
-          onClick={() => { closeSwiped(); onEdit(baby); }}
+          onClick={() => { closeSwiped(); onEdit({ ...baby, avatar: avatarSrc }); }}
           className="flex-1 flex items-center justify-center bg-blue-500 text-white text-sm font-medium"
         >
           编辑
@@ -248,25 +175,15 @@ export default function BabyCard({ baby, onEdit, onDelete, showCopyId, loadAvata
                 </p>
               )}
             </div>
-            {showCopyId && babyKey && (
-              <button
-                onClick={handleCopyId}
-                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors text-gray-400 dark:text-gray-500 flex-shrink-0"
-                title="复制宝宝ID"
-              >
-                {copied ? (
-                  <svg className="w-5 h-5 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                  </svg>
-                )}
-              </button>
-            )}
           </div>
         </Link>
+        {baby.role && (
+          <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-3 text-xs dark:border-gray-700">
+            <span className="text-gray-500">{baby.role === 'owner' ? '所有者' : '共同编辑'}</span>
+            <button className="text-blue-500" onClick={handleCopyId}>复制宝宝 ID</button>
+            {onManage && <button className="text-blue-500" onClick={onManage}>共享与恢复</button>}
+          </div>
+        )}
       </div>
     </div>
   );

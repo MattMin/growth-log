@@ -3,24 +3,37 @@
 import { useState } from 'react';
 import { useData } from '@/contexts/DataContext';
 import { Baby } from '@/lib/types';
+import BabyAccess, { CopyValue } from '@/components/BabyAccess';
 import BabyCard from '@/components/BabyCard';
 import BabyForm from '@/components/BabyForm';
 import ImportById from '@/components/ImportById';
 
 export default function DashboardPage() {
-  const { babies, loading, addBaby, updateBaby, removeBaby, isSupabase, getBabyAvatar } = useData();
+  const { userId, cloudError, hidden, legacyIds, importBabyById, babies, loading, addBaby, updateBaby, removeBaby, isSupabase, getBabyAvatar } = useData();
   const [showForm, setShowForm] = useState(false);
   const [editingBaby, setEditingBaby] = useState<Baby | null>(null);
   const [showImportById, setShowImportById] = useState(false);
 
+  const [managing, setManaging] = useState<Baby | null>(null);
+  const [saving, setSaving] = useState(false);
+
   const handleSave = async (baby: Baby) => {
-    if (baby.id || baby.recordName) {
-      await updateBaby(baby);
-    } else {
-      await addBaby(baby);
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (baby.id || baby.recordName) {
+        await updateBaby(baby);
+      } else {
+        const saved = await addBaby(baby);
+        if (saved.role === 'owner') setManaging(saved);
+      }
+      setShowForm(false);
+      setEditingBaby(null);
+    } catch {
+      alert('保存失败，请检查网络及编辑权限。');
+    } finally {
+      setSaving(false);
     }
-    setShowForm(false);
-    setEditingBaby(null);
   };
 
   const handleEdit = (baby: Baby) => {
@@ -33,7 +46,11 @@ export default function DashboardPage() {
       ? '确定要移除这个宝宝吗？数据不会从云端删除，以后可以通过ID重新导入。'
       : '确定要删除这个宝宝的所有数据吗？此操作不可撤销。';
     if (confirm(msg)) {
-      await removeBaby(id);
+      try {
+        await removeBaby(id);
+      } catch {
+        alert('移除失败，请检查浏览器存储。');
+      }
     }
   };
 
@@ -44,6 +61,13 @@ export default function DashboardPage() {
       </div>
     );
   }
+
+  if (cloudError) return (
+    <div role="alert" className="space-y-4 py-10 text-center">
+      <p>无法读取数据，请检查网络、浏览器存储、Supabase 匿名登录及权限配置。</p>
+      <button className="text-blue-500" onClick={() => window.location.reload()}>重新加载</button>
+    </div>
+  );
 
   return (
     <div>
@@ -89,15 +113,37 @@ export default function DashboardPage() {
               baby={baby}
               onEdit={handleEdit}
               onDelete={handleDelete}
-              showCopyId={isSupabase}
+              onManage={baby.role === 'owner' ? () => setManaging(baby) : undefined}
               loadAvatar={isSupabase ? getBabyAvatar : undefined}
             />
           ))}
         </div>
       )}
 
+      {isSupabase && (
+        <details className="mt-6 rounded-xl bg-gray-50 p-4 text-sm dark:bg-gray-800">
+          <summary className="cursor-pointer">本机身份与恢复{legacyIds.length > 0 ? ' · 有旧 ID 待核对' : ''}</summary>
+          <div className="mt-3 space-y-3">
+            <p>本机用户 ID（用于旧数据绑定和识别共享成员）</p>
+            <CopyValue label="本机用户 ID" value={userId} />
+            <p>清除网站数据前，请在「共享与恢复」保存恢复 ID。新设备共同编辑请使用分享 ID。</p>
+            {legacyIds.length > 0 && <p>以下旧 ID 暂无权限。请管理员核实归属后绑定，或向所有者索取分享 ID。</p>}
+            {legacyIds.map(id => <CopyValue key={id} label="旧宝宝 ID" value={id} />)}
+            {hidden.map(baby => (
+              <button key={baby.id} className="block text-blue-500" onClick={async () => {
+                try { await importBabyById(baby.id!, 'sync'); }
+                catch { alert('无法重新显示，请检查权限或稍后再试。'); }
+              }}>重新显示「{baby.name}」</button>
+            ))}
+          </div>
+        </details>
+      )}
+
+      {managing && <BabyAccess baby={managing} onClose={() => setManaging(null)} />}
+
       {showForm && (
         <BabyForm
+          saving={saving}
           baby={editingBaby}
           onSave={handleSave}
           onCancel={() => { setShowForm(false); setEditingBaby(null); }}

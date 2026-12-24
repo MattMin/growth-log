@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { Credential } from './BabyAccess';
 import { useData } from '@/contexts/DataContext';
 
 interface ImportByIdProps {
@@ -9,7 +10,7 @@ interface ImportByIdProps {
 }
 
 export default function ImportById({ onImported, onCancel }: ImportByIdProps) {
-  const { importBabyById, fetchBabyById, isSupabase } = useData();
+  const { importBabyById, isSupabase } = useData();
   const [babyId, setBabyId] = useState('');
   const [synced, setSynced] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -21,32 +22,38 @@ export default function ImportById({ onImported, onCancel }: ImportByIdProps) {
     return () => { document.body.style.overflow = ''; };
   }, []);
 
-  const handlePreview = async () => {
-    if (!babyId.trim()) return;
-    setError('');
+  const [replacement, setReplacement] = useState('');
+  const recovery = babyId.trim().startsWith('R-');
+
+  const request = async (action: 'preview' | 'sync' | 'copy' | 'recover') => {
+    if (!babyId.trim() || loading) return;
+    if (action === 'recover' && !confirm('恢复将移除原所有者、作废待用分享 ID 并换发恢复 ID。已有共同编辑成员将保留。继续？')) return;
     setLoading(true);
-    const baby = await fetchBabyById(babyId.trim());
-    setLoading(false);
-    if (baby) {
-      setPreviewName(baby.name);
-    } else {
-      setError('未找到该ID对应的宝宝数据');
+    setError('');
+    try {
+      const result = await importBabyById(babyId, action);
+      if (action === 'preview') setPreviewName(result.name ?? null);
+      else if (result.code) {
+        setBabyId('');
+        setReplacement(result.code);
+      } else onImported();
+    } catch {
       setPreviewName(null);
+      setError('请检查 ID、有效期、设备权限或网络。若操作频繁，请稍后再试。');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleImport = async () => {
-    if (!babyId.trim()) return;
-    setError('');
-    setLoading(true);
-    const result = await importBabyById(babyId.trim(), synced);
-    setLoading(false);
-    if (result) {
-      onImported();
-    } else {
-      setError('导入失败，请检查ID是否正确');
-    }
-  };
+  if (replacement) return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 dark:bg-gray-800">
+        <h2 className="font-semibold">已恢复管理权，请检查共享成员</h2>
+        <Credential code={replacement} />
+        <button className="text-blue-500" onClick={onImported}>已保存新的恢复 ID</button>
+      </div>
+    </div>
+  );
 
   if (!isSupabase) {
     return (
@@ -69,10 +76,10 @@ export default function ImportById({ onImported, onCancel }: ImportByIdProps) {
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm">
       <div className="bg-white dark:bg-gray-800 w-full sm:w-96 sm:rounded-2xl rounded-t-2xl p-6">
         <div className="flex items-center justify-between mb-6">
-          <button onClick={onCancel} className="text-blue-500 dark:text-blue-400">取消</button>
+          <button disabled={loading} onClick={onCancel} className="text-blue-500 dark:text-blue-400">取消</button>
           <h2 className="text-lg font-semibold text-gray-800 dark:text-gray-100">通过ID导入</h2>
           <button
-            onClick={handleImport}
+            onClick={() => request(synced ? 'sync' : 'copy')}
             disabled={loading || !previewName}
             className="text-blue-500 dark:text-blue-400 font-semibold disabled:opacity-40"
           >
@@ -81,22 +88,24 @@ export default function ImportById({ onImported, onCancel }: ImportByIdProps) {
         </div>
 
         <div className="space-y-4">
+          <p className="text-sm text-gray-500">新设备请向所有者索取分享 ID。独立副本不会同步，请在创建后保存自己的恢复 ID。</p>
           <div className="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-4">
-            <label className="block text-sm text-gray-500 dark:text-gray-400 mb-2">宝宝ID</label>
+            <label className="block text-sm text-gray-500 dark:text-gray-400 mb-2">分享 ID、恢复 ID 或已授权的宝宝 ID</label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={babyId}
                 onChange={e => { setBabyId(e.target.value); setPreviewName(null); setError(''); }}
-                placeholder="粘贴宝宝ID"
+                disabled={loading} autoComplete="off" spellCheck={false}
+                placeholder="粘贴 ID"
                 className="flex-1 bg-white dark:bg-gray-600 text-gray-800 dark:text-gray-100 rounded-lg px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <button
-                onClick={handlePreview}
+                onClick={() => request(recovery ? 'recover' : 'preview')}
                 disabled={loading || !babyId.trim()}
                 className="px-3 py-2 bg-blue-500 text-white rounded-lg text-sm font-medium disabled:opacity-40"
               >
-                {loading ? '...' : '查找'}
+                {loading ? '...' : recovery ? '恢复' : '查找'}
               </button>
             </div>
           </div>

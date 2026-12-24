@@ -1,5 +1,6 @@
 'use client';
 
+import { localDate } from '@/lib/calendar-age';
 import { GrowthRecord } from '@/lib/types';
 import { useState, useEffect } from 'react';
 
@@ -11,24 +12,15 @@ interface GrowthRecordFormProps {
 }
 
 export default function GrowthRecordForm({ babyId, record, onSave, onCancel }: GrowthRecordFormProps) {
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [weight, setWeight] = useState('');
-  const [height, setHeight] = useState('');
-  const [headCircumference, setHeadCircumference] = useState('');
+  const [date, setDate] = useState(() => record?.date ?? localDate());
+  const [weight, setWeight] = useState(record?.weight?.toString() ?? '');
+  const [height, setHeight] = useState(record?.height?.toString() ?? '');
+  const [headCircumference, setHeadCircumference] = useState(record?.headCircumference?.toString() ?? '');
 
   useEffect(() => {
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = ''; };
   }, []);
-
-  useEffect(() => {
-    if (record) {
-      setDate(record.date);
-      setWeight(record.weight?.toString() || '');
-      setHeight(record.height?.toString() || '');
-      setHeadCircumference(record.headCircumference?.toString() || '');
-    }
-  }, [record]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

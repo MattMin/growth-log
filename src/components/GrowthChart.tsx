@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useEffect } from 'react';
+import { useMemo } from 'react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -15,8 +15,8 @@ import {
   type ChartOptions,
 } from 'chart.js';
 import { Line } from 'react-chartjs-2';
-import { GrowthRecord, MeasureType, PercentileData } from '@/lib/types';
-import { getStandardData, calculateAgeInMonths, getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
+import { GrowthRecord, MeasureType } from '@/lib/types';
+import { getPercentileData, getPercentileLabel, percentileKeys, calculateAgeInMonths, getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler);
 
@@ -30,30 +30,16 @@ interface GrowthChartProps {
 }
 
 export default function GrowthChart({ records, birthDate, gender, standard, measureType, babyName }: GrowthChartProps) {
-  const chartRef = useRef<ChartJS<'line'> | null>(null);
+  const babyPoints = useMemo(() => records.flatMap(record => {
+    const x = calculateAgeInMonths(birthDate, record.date);
+    const y = record[measureType];
+    return Number.isFinite(x) && y != null && Number.isFinite(y) && y > 0 ? [{ x, y }] : [];
+  }).sort((a, b) => a.x - b.x), [records, birthDate, measureType]);
 
-  const standardData = getStandardData(standard);
-  const genderKey = gender === 'male' ? 'boys' : 'girls';
-  const percentileData: PercentileData = standardData[measureType][genderKey];
+  const percentileData = useMemo(() => getPercentileData(
+    standard, measureType, gender, babyPoints.map(point => point.x)
+  ), [standard, measureType, gender, babyPoints]);
 
-  // Get baby's data points
-  const babyPoints = records
-    .filter(r => {
-      if (measureType === 'weight') return r.weight != null;
-      if (measureType === 'height') return r.height != null;
-      return r.headCircumference != null;
-    })
-    .map(r => {
-      const ageMonths = calculateAgeInMonths(birthDate, r.date);
-      let value: number;
-      if (measureType === 'weight') value = r.weight!;
-      else if (measureType === 'height') value = r.height!;
-      else value = r.headCircumference!;
-      return { x: ageMonths, y: value };
-    })
-    .sort((a, b) => a.x - b.x);
-
-  // Generate chart labels (months)
   const months = percentileData.months;
 
   // Percentile band colors (light shading)
@@ -65,11 +51,6 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
     'rgba(156, 163, 175, 0.12)', // P85-P97
     'rgba(156, 163, 175, 0.08)', // P97-P99
   ];
-
-  const percentileKeys: (keyof PercentileData)[] = ['P1', 'P3', 'P15', 'P50', 'P85', 'P97', 'P99'];
-  const percentileLabels: Record<string, string> = {
-    P1: '1%', P3: '3%', P15: '15%', P50: '50%', P85: '85%', P97: '97%', P99: '99%',
-  };
 
   const percentileLineStyles: Record<string, { color: string; width: number; dash: number[] }> = {
     P1:  { color: 'rgba(156, 163, 175, 0.3)', width: 1, dash: [4, 4] },
@@ -83,33 +64,19 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
 
   const datasets: ChartData<'line'>['datasets'] = [];
 
-  // Add percentile fill bands (from bottom to top)
-  for (let i = 0; i < percentileKeys.length - 1; i++) {
-    const key = percentileKeys[i];
-    const nextKey = percentileKeys[i + 1];
-    datasets.push({
-      label: `${percentileLabels[key]}-${percentileLabels[nextKey]}`,
-      data: months.map((m, idx) => ({ x: m, y: (percentileData[nextKey] as number[])[idx] })),
-      fill: i === 0 ? 'origin' : '-1',
-      backgroundColor: bandColors[i],
-      borderWidth: 0,
-      pointRadius: 0,
-      tension: 0.4,
-    });
-  }
-
   // Add percentile lines
-  percentileKeys.forEach(key => {
+  percentileKeys.forEach((key, index) => {
     const style = percentileLineStyles[key];
     datasets.push({
-      label: percentileLabels[key],
-      data: months.map((m, idx) => ({ x: m, y: (percentileData[key] as number[])[idx] })),
+      label: getPercentileLabel(key),
+      data: months.map((m, idx) => ({ x: m, y: percentileData[key][idx] })),
       borderColor: style.color,
       borderWidth: style.width,
       borderDash: style.dash,
       pointRadius: 0,
-      fill: false,
-      tension: 0.4,
+      fill: index === 0 ? false : '-1',
+      backgroundColor: bandColors[index - 1],
+      tension: 0,
     });
   });
 
@@ -125,7 +92,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
     pointBorderColor: 'rgb(239, 68, 68)',
     pointBorderWidth: 2,
     fill: false,
-    tension: 0.3,
+    tension: 0,
     order: -1, // Draw on top
   });
 
@@ -134,11 +101,11 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
   const unit = getMeasureTypeUnit(measureType);
 
   // Limit x-axis to latest measurement + 2 months
-  const maxDataMonth = babyPoints.length > 0 ? Math.max(...babyPoints.map(p => p.x)) : 12;
+  const maxDataMonth = babyPoints.length > 0 ? babyPoints[babyPoints.length - 1].x : 12;
   const xAxisMax = maxDataMonth + 2;
 
   // Find the x value to use for right-side labels (the visible max)
-  const labelsToAnnotate = ['1%', '3%', '15%', '50%', '85%', '97%', '99%'];
+  const labelsToAnnotate = percentileKeys.map(getPercentileLabel);
 
   // Custom plugin to draw percentile labels on the right side of the chart
   const rightLabelPlugin = {
@@ -150,21 +117,19 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
       const visibleXMax = scales.x.max;
 
       chart.data.datasets.forEach((dataset) => {
-        if (!labelsToAnnotate.includes(dataset.label as string)) return;
+        if (dataset.order === -1 || !labelsToAnnotate.includes(dataset.label as string)) return;
         const data = dataset.data as { x: number; y: number }[];
         if (!data || data.length < 2) return;
 
         // Find the y value at visibleXMax by interpolation
         let yAtMax: number | null = null;
-        for (let j = 0; j < data.length - 1; j++) {
+        // At 24 months use the standing-height side of the transition.
+        for (let j = data.length - 2; j >= 0; j--) {
           if (data[j].x <= visibleXMax && data[j + 1].x >= visibleXMax) {
             const t = (visibleXMax - data[j].x) / (data[j + 1].x - data[j].x);
             yAtMax = data[j].y + t * (data[j + 1].y - data[j].y);
             break;
           }
-        }
-        if (yAtMax === null && data.length > 0 && data[data.length - 1].x <= visibleXMax) {
-          yAtMax = data[data.length - 1].y;
         }
         if (yAtMax === null) return;
 
@@ -231,33 +196,27 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
       tooltip: {
         callbacks: {
           label: (ctx) => {
-            if (ctx.dataset.label === babyName) {
+            if (ctx.dataset.order === -1) {
               return `${babyName}: ${ctx.parsed.y} ${unit} (${(ctx.parsed.x ?? 0).toFixed(1)} 月)`;
             }
-            return `${ctx.dataset.label}: ${ctx.parsed.y} ${unit}`;
+            return `${ctx.dataset.label}: ${ctx.parsed.y?.toFixed(2)} ${unit}`;
           },
         },
       },
     },
   };
 
-  // Annotations for percentile labels on right side
-  useEffect(() => {
-    return () => {
-      if (chartRef.current) {
-        chartRef.current.destroy();
-        chartRef.current = null;
-      }
-    };
-  }, []);
-
   return (
     <div className="w-full">
       <h3 className="text-center text-gray-600 dark:text-gray-300 font-medium mb-2">
         {babyName} – {getMeasureTypeLabel(measureType)}
       </h3>
+      <p className="text-center text-xs text-gray-500 mb-2">
+        {standard} 参考范围 0–{months[months.length - 1]} 月龄
+        {measureType === 'height' && ' · 24 月龄前按卧位身长，此后按站立身高'}
+      </p>
       <div className="relative" style={{ height: '400px' }}>
-        <Line ref={chartRef} data={chartData} options={options} plugins={[rightLabelPlugin]} />
+        <Line data={chartData} options={options} plugins={[rightLabelPlugin]} />
       </div>
     </div>
   );

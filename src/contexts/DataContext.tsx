@@ -3,401 +3,224 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { Baby, GrowthRecord } from '@/lib/types';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
+import { ensureIdentity, hiddenBabies, readIds, setHidden, redeem, ImportOperation } from '@/lib/cloud-access';
 import {
-  getLocalBabies,
-  saveLocalBaby,
-  deleteLocalBaby,
-  getLocalGrowthRecords,
-  saveLocalGrowthRecord,
-  deleteLocalGrowthRecord,
+  getLocalBabies, saveLocalBaby, deleteLocalBaby, getLocalGrowthRecords,
+  saveLocalGrowthRecord, deleteLocalGrowthRecord,
 } from '@/lib/local-storage';
-
-const MY_BABIES_KEY = 'growth-log-my-babies';
-
-function getMyBabyIds(): string[] {
-  if (typeof window === 'undefined') return [];
-  const data = localStorage.getItem(MY_BABIES_KEY);
-  return data ? JSON.parse(data) : [];
-}
-
-function saveMyBabyIds(ids: string[]) {
-  localStorage.setItem(MY_BABIES_KEY, JSON.stringify(ids));
-}
-
-function generateId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  // Fallback: generate a valid UUID v4
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
 
 interface DataContextType {
   isSupabase: boolean;
+  userId: string;
+  cloudError: boolean;
+  hidden: Baby[];
+  legacyIds: string[];
   babies: Baby[];
   loading: boolean;
-  addBaby: (baby: Baby) => Promise<Baby | null>;
-  updateBaby: (baby: Baby) => Promise<Baby | null>;
+  addBaby: (baby: Baby) => Promise<Baby>;
+  updateBaby: (baby: Baby) => Promise<Baby>;
   removeBaby: (id: string) => Promise<void>;
   getGrowthRecords: (babyId: string) => Promise<GrowthRecord[]>;
-  addGrowthRecord: (record: GrowthRecord) => Promise<GrowthRecord | null>;
-  updateGrowthRecord: (record: GrowthRecord) => Promise<GrowthRecord | null>;
+  addGrowthRecord: (record: GrowthRecord) => Promise<GrowthRecord>;
+  updateGrowthRecord: (record: GrowthRecord) => Promise<GrowthRecord>;
   removeGrowthRecord: (id: string, babyId: string) => Promise<void>;
   refreshBabies: () => Promise<void>;
-  importBabyById: (babyId: string, synced: boolean) => Promise<Baby | null>;
-  fetchBabyById: (babyId: string) => Promise<Baby | null>;
+  importBabyById: (code: string, operation: ImportOperation) => ReturnType<typeof redeem>;
   getBabyAvatar: (babyId: string) => Promise<string | undefined>;
 }
 
 const DataContext = createContext<DataContextType | null>(null);
 
-export function DataProvider({ children }: { children: React.ReactNode }) {
-  const [isSupabase, setIsSupabase] = useState(false);
-  const [babies, setBabies] = useState<Baby[]>([]);
-  const [loading, setLoading] = useState(true);
-  const avatarCacheRef = useRef<Map<string, string | undefined>>(new Map());
-  const pendingAvatarRequestsRef = useRef<Map<string, Promise<string | undefined>>>(new Map());
+function profile(baby: Baby) {
+  return {
+    name: baby.name, gender: baby.gender, birth_date: baby.birthDate,
+    premature_birth_date: baby.prematureBirthDate || null,
+    // The list omits lazy-loaded avatars. Do not clear them on a name change.
+    ...(baby.avatar !== undefined && { avatar: baby.avatar }),
+  };
+}
 
-  const loadBabiesFromSupabase = useCallback(async () => {
-    const sb = getSupabase();
-    if (!sb) return [];
-    const ids = getMyBabyIds();
-    if (ids.length === 0) return [];
-    const { data, error } = await sb
-      .from('babies')
-      .select('id,name,birth_date,gender,premature_birth_date')
-      .in('id', ids);
-    if (error) { console.error('Failed to fetch babies:', error); return []; }
-    return (data || []).map((row: Record<string, unknown>) => ({
-      id: row.id as string,
-      name: row.name as string,
-      birthDate: row.birth_date as string,
-      gender: row.gender as 'male' | 'female',
-      prematureBirthDate: (row.premature_birth_date as string) || undefined,
-    }));
-  }, []);
+export function DataProvider({ children }: { children: React.ReactNode }) {
+  const [userId, setUserId] = useState('');
+  const [cloudError, setCloudError] = useState(false);
+  const [babies, setBabies] = useState<Baby[]>([]);
+  const [hidden, setHiddenBabies] = useState<Baby[]>([]);
+  const [legacyIds, setLegacyIds] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const version = useRef(0);
+  const avatarCache = useRef(new Map<string, Promise<string | undefined>>());
+  const isSupabase = isSupabaseConfigured();
 
   const refreshBabies = useCallback(async () => {
-    if (isSupabase) {
-      const list = await loadBabiesFromSupabase();
-      setBabies(list);
-    } else {
-      setBabies(getLocalBabies());
+    const request = ++version.current;
+    try {
+      const sb = getSupabase();
+      if (!sb) {
+        setBabies(getLocalBabies());
+        return;
+      }
+      const uid = await ensureIdentity(sb);
+      if (request !== version.current) return;
+      setUserId(uid);
+      const list: Baby[] = [];
+      for (;;) {
+        const { data, error, count } = await sb.from('babies')
+          .select('id,name,birth_date,gender,premature_birth_date,baby_members!inner(role)', { count: 'exact' })
+          .order('created_at').order('id').range(list.length, list.length + 499);
+        if (error || !data || count == null) throw new Error('读取宝宝列表失败');
+        if (request !== version.current) return;
+        for (const row of data) list.push({
+          id: row.id, name: row.name, birthDate: row.birth_date, gender: row.gender,
+          prematureBirthDate: row.premature_birth_date ?? undefined, role: row.baby_members[0].role,
+        });
+        if (list.length >= count) break;
+        if (!data.length) throw new Error('宝宝列表不完整');
+      }
+      const removed = new Set(hiddenBabies(uid));
+      // A legacy local UUID is a migration hint only. It cannot establish membership.
+      const known = new Set(list.map(baby => baby.id));
+      setLegacyIds(readIds('growth-log-my-babies').filter(id => !known.has(id)));
+      setHiddenBabies(list.filter(baby => removed.has(baby.id!)));
+      setBabies(list.filter(baby => !removed.has(baby.id!)));
+      setCloudError(false);
+    } catch {
+      if (request !== version.current) return;
+      setBabies([]);
+      setHiddenBabies([]);
+      setCloudError(true);
+    } finally {
+      if (request === version.current) setLoading(false);
     }
-  }, [isSupabase, loadBabiesFromSupabase]);
+  }, []);
 
   useEffect(() => {
-    const init = async () => {
-      if (isSupabaseConfigured() && getSupabase()) {
-        setIsSupabase(true);
-        const list = await loadBabiesFromSupabase();
-        setBabies(list);
-      } else {
-        setIsSupabase(false);
-        setBabies(getLocalBabies());
-      }
-      setLoading(false);
-    };
-    init();
-  }, [loadBabiesFromSupabase]);
+    void refreshBabies();
+  }, [refreshBabies]);
 
-  const supabaseAddBaby = useCallback(async (baby: Baby): Promise<Baby | null> => {
-    const sb = getSupabase();
-    if (!sb) return null;
-    const id = generateId();
-    const row = {
-      id,
-      name: baby.name,
-      birth_date: baby.birthDate,
-      gender: baby.gender,
-      premature_birth_date: baby.prematureBirthDate || null,
-      avatar: baby.avatar || null,
-    };
-    const { error } = await sb.from('babies').insert(row);
-    if (error) { console.error('Failed to add baby:', error); return null; }
-    const ids = getMyBabyIds();
-    ids.push(id);
-    saveMyBabyIds(ids);
-    return { ...baby, id };
-  }, []);
-
-  const supabaseUpdateBaby = useCallback(async (baby: Baby): Promise<Baby | null> => {
-    const sb = getSupabase();
-    if (!sb || !baby.id) return null;
-    const row = {
-      name: baby.name,
-      birth_date: baby.birthDate,
-      gender: baby.gender,
-      premature_birth_date: baby.prematureBirthDate || null,
-      avatar: baby.avatar || null,
-    };
-    const { error } = await sb.from('babies').update(row).eq('id', baby.id);
-    if (error) { console.error('Failed to update baby:', error); return null; }
-    return baby;
-  }, []);
-
-  const supabaseRemoveBaby = useCallback(async (id: string) => {
-    // Soft-delete: only remove from local list, don't delete from DB
-    const ids = getMyBabyIds().filter(i => i !== id);
-    saveMyBabyIds(ids);
-  }, []);
-
-  const supabaseGetGrowthRecords = useCallback(async (babyId: string): Promise<GrowthRecord[]> => {
-    const sb = getSupabase();
-    if (!sb) return [];
-    const { data, error } = await sb
-      .from('growth_records')
-      .select('*')
-      .eq('baby_id', babyId)
-      .order('date', { ascending: true });
-    if (error) { console.error('Failed to fetch records:', error); return []; }
-    return (data || []).map((row: Record<string, unknown>) => ({
-      id: row.id as string,
-      babyId: row.baby_id as string,
-      date: row.date as string,
-      weight: (row.weight as number) ?? undefined,
-      height: (row.height as number) ?? undefined,
-      headCircumference: (row.head_circumference as number) ?? undefined,
-    }));
-  }, []);
-
-  const supabaseAddGrowthRecord = useCallback(async (record: GrowthRecord): Promise<GrowthRecord | null> => {
-    const sb = getSupabase();
-    if (!sb) return null;
-    const id = generateId();
-    const row = {
-      id,
-      baby_id: record.babyId,
-      date: record.date,
-      weight: record.weight ?? null,
-      height: record.height ?? null,
-      head_circumference: record.headCircumference ?? null,
-    };
-    const { error } = await sb.from('growth_records').insert(row);
-    if (error) { console.error('Failed to add record:', error); return null; }
-    return { ...record, id };
-  }, []);
-
-  const supabaseUpdateGrowthRecord = useCallback(async (record: GrowthRecord): Promise<GrowthRecord | null> => {
-    const sb = getSupabase();
-    if (!sb || !record.id) return null;
-    const row = {
-      date: record.date,
-      weight: record.weight ?? null,
-      height: record.height ?? null,
-      head_circumference: record.headCircumference ?? null,
-    };
-    const { error } = await sb.from('growth_records').update(row).eq('id', record.id);
-    if (error) { console.error('Failed to update record:', error); return null; }
-    return record;
-  }, []);
-
-  const supabaseRemoveGrowthRecord = useCallback(async (id: string) => {
+  useEffect(() => {
+    if (!userId) return;
     const sb = getSupabase();
     if (!sb) return;
-    const { error } = await sb.from('growth_records').delete().eq('id', id);
-    if (error) console.error('Failed to delete record:', error);
-  }, []);
-
-  const getBabyAvatar = useCallback(async (babyId: string): Promise<string | undefined> => {
-    if (!babyId) return undefined;
-
-    if (avatarCacheRef.current.has(babyId)) {
-      return avatarCacheRef.current.get(babyId);
-    }
-
-    if (!isSupabase) {
-      const avatar = babies.find((baby) => (baby.id || baby.recordName) === babyId)?.avatar;
-      avatarCacheRef.current.set(babyId, avatar);
-      return avatar;
-    }
-
-    const existingRequest = pendingAvatarRequestsRef.current.get(babyId);
-    if (existingRequest) return existingRequest;
-
-    const sb = getSupabase();
-    if (!sb) return undefined;
-
-    const request = (async () => {
-      const { data, error } = await sb
-        .from('babies')
-        .select('avatar')
-        .eq('id', babyId)
-        .single();
-
-      if (error) {
-        console.error('Failed to fetch avatar:', error);
-        return undefined;
+    const { data } = sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || (session && session.user.id !== userId)) {
+        // Never keep another session's cached profiles or records on screen.
+        window.location.reload();
       }
-
-      const avatar = (data as { avatar?: string } | null)?.avatar || undefined;
-      avatarCacheRef.current.set(babyId, avatar);
-      return avatar;
-    })().finally(() => {
-      pendingAvatarRequestsRef.current.delete(babyId);
     });
+    return () => data.subscription.unsubscribe();
+  }, [userId]);
 
-    pendingAvatarRequestsRef.current.set(babyId, request);
-    return request;
-  }, [isSupabase, babies]);
-
-  // --- Public API ---
-
-  const addBaby = useCallback(async (baby: Baby): Promise<Baby | null> => {
-    if (isSupabase) {
-      const saved = await supabaseAddBaby(baby);
-      if (saved) {
-        const babyKey = saved.id || saved.recordName;
-        if (babyKey) avatarCacheRef.current.set(babyKey, saved.avatar);
-        await refreshBabies();
-      }
-      return saved;
-    }
-    const saved = saveLocalBaby(baby);
-    setBabies(getLocalBabies());
+  const addBaby = async (baby: Baby) => {
+    const sb = getSupabase();
+    let saved: Baby;
+    if (sb) {
+      const { data, error } = await sb.rpc('create_baby', { profile: profile(baby) });
+      if (error || !data) throw new Error('创建失败');
+      saved = { ...baby, id: data, role: 'owner' };
+    } else saved = saveLocalBaby(baby);
+    await refreshBabies();
     return saved;
-  }, [isSupabase, supabaseAddBaby, refreshBabies]);
+  };
 
-  const updateBaby = useCallback(async (baby: Baby): Promise<Baby | null> => {
-    if (isSupabase) {
-      const saved = await supabaseUpdateBaby(baby);
-      if (saved) {
-        const babyKey = saved.id || saved.recordName;
-        if (babyKey) avatarCacheRef.current.set(babyKey, saved.avatar);
-        await refreshBabies();
-      }
-      return saved;
+  const updateBaby = async (baby: Baby) => {
+    const sb = getSupabase();
+    if (sb) {
+      const { error } = await sb.from('babies').update(profile(baby)).eq('id', baby.id).select('id').single();
+      if (error) throw new Error('更新失败');
+      if (baby.id && baby.avatar !== undefined) avatarCache.current.set(baby.id, Promise.resolve(baby.avatar));
+    } else saveLocalBaby(baby);
+    await refreshBabies();
+    if (sb && baby.avatar !== undefined) {
+      setBabies(list => list.map(item => item.id === baby.id ? { ...item, avatar: baby.avatar } : item));
     }
-    const saved = saveLocalBaby(baby);
-    setBabies(getLocalBabies());
-    return saved;
-  }, [isSupabase, supabaseUpdateBaby, refreshBabies]);
+    return baby;
+  };
 
-  const removeBaby = useCallback(async (id: string) => {
-    if (isSupabase) {
-      await supabaseRemoveBaby(id);
-      avatarCacheRef.current.delete(id);
-      await refreshBabies();
-    } else {
-      deleteLocalBaby(id);
-      setBabies(getLocalBabies());
-    }
-  }, [isSupabase, supabaseRemoveBaby, refreshBabies]);
+  const removeBaby = async (id: string) => {
+    if (isSupabase) setHidden(userId, id, true);
+    else deleteLocalBaby(id);
+    avatarCache.current.delete(id);
+    await refreshBabies();
+  };
 
   const getGrowthRecords = useCallback(async (babyId: string): Promise<GrowthRecord[]> => {
-    if (isSupabase) return supabaseGetGrowthRecords(babyId);
-    return getLocalGrowthRecords(babyId);
-  }, [isSupabase, supabaseGetGrowthRecords]);
-
-  const addGrowthRecord = useCallback(async (record: GrowthRecord): Promise<GrowthRecord | null> => {
-    if (isSupabase) return supabaseAddGrowthRecord(record);
-    return saveLocalGrowthRecord(record);
-  }, [isSupabase, supabaseAddGrowthRecord]);
-
-  const updateGrowthRecord = useCallback(async (record: GrowthRecord): Promise<GrowthRecord | null> => {
-    if (isSupabase) return supabaseUpdateGrowthRecord(record);
-    return saveLocalGrowthRecord(record);
-  }, [isSupabase, supabaseUpdateGrowthRecord]);
-
-  const removeGrowthRecord = useCallback(async (id: string) => {
-    if (isSupabase) {
-      await supabaseRemoveGrowthRecord(id);
-    } else {
-      deleteLocalGrowthRecord(id);
-    }
-  }, [isSupabase, supabaseRemoveGrowthRecord]);
-
-  const fetchBabyById = useCallback(async (babyId: string): Promise<Baby | null> => {
     const sb = getSupabase();
-    if (!sb) return null;
-    const { data, error } = await sb.from('babies').select('*').eq('id', babyId).single();
-    if (error || !data) return null;
-    return {
-      id: data.id,
-      name: data.name,
-      birthDate: data.birth_date,
-      gender: data.gender,
-      prematureBirthDate: data.premature_birth_date || undefined,
-      avatar: data.avatar || undefined,
-    };
+    if (!sb) return getLocalGrowthRecords(babyId);
+    const records: GrowthRecord[] = [];
+    const size = 500;
+    for (;;) {
+      const { data, error, count } = await sb.from('growth_records')
+        .select('*', { count: 'exact' }).eq('baby_id', babyId)
+        .order('date').order('id').range(records.length, records.length + size - 1);
+      if (error || !data || count == null) throw new Error('读取记录失败');
+      for (const row of data) records.push({
+        id: row.id, babyId: row.baby_id, date: row.date, weight: row.weight ?? undefined,
+        height: row.height ?? undefined, headCircumference: row.head_circumference ?? undefined,
+      });
+      if (records.length >= count) return records;
+      if (!data.length) throw new Error('记录不完整');
+    }
   }, []);
 
-  const importBabyById = useCallback(async (babyId: string, synced: boolean): Promise<Baby | null> => {
+  const saveRecord = async (record: GrowthRecord, update: boolean) => {
     const sb = getSupabase();
-    if (!sb) return null;
+    if (!sb) return saveLocalGrowthRecord(record);
+    const fields = {
+      date: record.date, weight: record.weight ?? null, height: record.height ?? null,
+      head_circumference: record.headCircumference ?? null,
+    };
+    const query = update
+      ? sb.from('growth_records').update(fields).eq('id', record.id).eq('baby_id', record.babyId)
+      : sb.from('growth_records').insert({ ...fields, baby_id: record.babyId });
+    const { data, error } = await query.select('id').single();
+    if (error || !data) throw new Error('保存记录失败');
+    return { ...record, id: data.id };
+  };
 
-    const baby = await fetchBabyById(babyId);
-    if (!baby) return null;
+  const removeGrowthRecord = async (id: string, babyId: string) => {
+    const sb = getSupabase();
+    if (!sb) return deleteLocalGrowthRecord(id);
+    const { error } = await sb.from('growth_records').delete()
+      .eq('id', id).eq('baby_id', babyId).select('id').single();
+    if (error) throw new Error('删除记录失败');
+  };
 
-    if (synced) {
-      // Just add the baby's ID to our local list — shares the same DB row
-      const ids = getMyBabyIds();
-      if (!ids.includes(babyId)) {
-        ids.push(babyId);
-        saveMyBabyIds(ids);
-      }
-      await refreshBabies();
-      return baby;
-    } else {
-      // Independent copy: create new baby + copy all records with new IDs
-      const newBabyId = generateId();
-      const newBabyRow = {
-        id: newBabyId,
-        name: baby.name,
-        birth_date: baby.birthDate,
-        gender: baby.gender,
-        premature_birth_date: baby.prematureBirthDate || null,
-        avatar: baby.avatar || null,
+  const getBabyAvatar = useCallback(async (id: string) => {
+    const sb = getSupabase();
+    if (!sb) return undefined;
+    const cache = avatarCache.current;
+    if (!cache.has(id)) {
+      const request = async () => {
+        const { data, error } = await sb.from('babies').select('avatar').eq('id', id).single();
+        if (error) {
+          cache.delete(id);
+          return undefined;
+        }
+        return data.avatar ?? undefined;
       };
-      const { error: babyError } = await sb.from('babies').insert(newBabyRow);
-      if (babyError) { console.error('Failed to copy baby:', babyError); return null; }
-
-      // Copy growth records
-      const { data: sourceRecords } = await sb
-        .from('growth_records')
-        .select('*')
-        .eq('baby_id', babyId);
-      if (sourceRecords && sourceRecords.length > 0) {
-        const newRecords = sourceRecords.map((r: Record<string, unknown>) => ({
-          id: generateId(),
-          baby_id: newBabyId,
-          date: r.date,
-          weight: r.weight,
-          height: r.height,
-          head_circumference: r.head_circumference,
-        }));
-        const { error: recError } = await sb.from('growth_records').insert(newRecords);
-        if (recError) console.error('Failed to copy records:', recError);
-      }
-
-      const ids = getMyBabyIds();
-      ids.push(newBabyId);
-      saveMyBabyIds(ids);
-      await refreshBabies();
-      return { ...baby, id: newBabyId };
+      cache.set(id, request());
     }
-  }, [fetchBabyById, refreshBabies]);
+    return cache.get(id);
+  }, []);
+
+  const importBabyById = async (code: string, operation: ImportOperation) => {
+    const sb = getSupabase();
+    if (!sb) throw new Error('云端未配置');
+    const result = await redeem(sb, code, operation);
+    if (result.id) {
+      setHidden(userId, result.id, false);
+      await refreshBabies();
+    }
+    return result;
+  };
 
   return (
     <DataContext.Provider value={{
-      isSupabase,
-      babies,
-      loading,
-      addBaby,
-      updateBaby,
-      removeBaby,
-      getGrowthRecords,
-      addGrowthRecord,
-      updateGrowthRecord,
-      removeGrowthRecord,
-      refreshBabies,
-      importBabyById,
-      fetchBabyById,
-      getBabyAvatar,
+      isSupabase, userId, cloudError, hidden, legacyIds, babies, loading,
+      addBaby, updateBaby, removeBaby, getGrowthRecords,
+      addGrowthRecord: record => saveRecord(record, false),
+      updateGrowthRecord: record => saveRecord(record, true),
+      removeGrowthRecord, refreshBabies, importBabyById, getBabyAvatar,
     }}>
       {children}
     </DataContext.Provider>

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useData } from '@/contexts/DataContext';
-import { Baby, GrowthRecord, MeasureType } from '@/lib/types';
+import { GrowthRecord, MeasureType } from '@/lib/types';
 import { AVAILABLE_STANDARDS } from '@/lib/growth-standards';
 import GrowthRecordList from '@/components/GrowthRecordList';
 import GrowthRecordForm from '@/components/GrowthRecordForm';
@@ -16,9 +16,10 @@ export default function BabyDetailPage() {
   const params = useParams();
   const router = useRouter();
   const babyId = params.id as string;
-  const { babies, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
+  const { babies, loading: initializing, cloudError, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
 
-  const [baby, setBaby] = useState<Baby | null>(null);
+  const baby = babies.find(b => (b.id || b.recordName) === babyId);
+  const [failed, setFailed] = useState(false);
   const [records, setRecords] = useState<GrowthRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>('chart');
@@ -35,31 +36,44 @@ export default function BabyDetailPage() {
   }, [babyId, getGrowthRecords]);
 
   useEffect(() => {
-    const found = babies.find(b => (b.id || b.recordName) === babyId);
-    if (found) {
-      setBaby(found);
-      loadRecords().then(() => setLoading(false));
-    } else {
+    if (initializing) return;
+    if (!baby) {
       router.replace('/dashboard');
+      return;
     }
-  }, [babies, babyId, router, loadRecords]);
+    let active = true;
+    getGrowthRecords(babyId).then(data => {
+      if (active) {
+        setRecords(data);
+        setLoading(false);
+        setFailed(false);
+      }
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [initializing, baby, babyId, router, getGrowthRecords]);
 
   const handleSaveRecord = async (record: GrowthRecord) => {
-    if (record.id || record.recordName) {
-      await updateGrowthRecord(record);
-    } else {
-      await addGrowthRecord(record);
+    try {
+      if (record.id || record.recordName) await updateGrowthRecord(record);
+      else await addGrowthRecord(record);
+    } catch {
+      alert('保存失败，请检查网络和编辑权限。');
+      return;
     }
-    await loadRecords();
     setShowRecordForm(false);
     setEditingRecord(null);
+    await loadRecords().catch(() => setFailed(true));
   };
 
   const handleDeleteRecord = async (id: string) => {
-    if (confirm('确定要删除此记录吗？')) {
+    if (!confirm('确定要删除此记录吗？')) return;
+    try {
       await removeGrowthRecord(id, babyId);
-      await loadRecords();
+    } catch {
+      alert('删除失败，请检查网络和编辑权限。');
+      return;
     }
+    await loadRecords().catch(() => setFailed(true));
   };
 
   const handleCsvImport = async (importedRecords: GrowthRecord[]) => {
@@ -104,6 +118,10 @@ export default function BabyDetailPage() {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (failed || cloudError) return (
+    <button className="text-blue-500" onClick={() => window.location.reload()}>数据加载失败，点击重试</button>
+  );
 
   if (loading || !baby) {
     return (

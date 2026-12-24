@@ -1,8 +1,8 @@
 'use client';
 
 import { GrowthRecord, MeasureType } from '@/lib/types';
-import { getMeasureTypeLabel, getMeasureTypeUnit, calculatePercentile, calculateAgeInMonths } from '@/lib/growth-standards';
-import { useState, useMemo } from 'react';
+import { getMeasureTypeLabel, getMeasureTypeUnit, formatPercentile, calculatePercentile, calculateAgeInMonths } from '@/lib/growth-standards';
+import { useState } from 'react';
 
 interface GrowthRecordListProps {
   records: GrowthRecord[];
@@ -19,31 +19,8 @@ export default function GrowthRecordList({ records, birthDate, gender, standard,
 
   const types: MeasureType[] = ['weight', 'height', 'headCircumference'];
 
-  const filteredRecords = useMemo(() => {
-    const filtered = records.filter(r => {
-      if (activeType === 'weight') return r.weight != null;
-      if (activeType === 'height') return r.height != null;
-      return r.headCircumference != null;
-    });
-    return filtered.sort((a, b) => {
-      const cmp = new Date(a.date).getTime() - new Date(b.date).getTime();
-      return sortOrder === 'asc' ? cmp : -cmp;
-    });
-  }, [records, activeType, sortOrder]);
-
-  const getValue = (record: GrowthRecord): number | undefined => {
-    if (activeType === 'weight') return record.weight;
-    if (activeType === 'height') return record.height;
-    return record.headCircumference;
-  };
-
-  const formatDate = (dateStr: string): string => {
-    const d = new Date(dateStr);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  };
+  const filteredRecords = records.filter(record => record[activeType] != null)
+    .sort((a, b) => sortOrder === 'asc' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
 
   return (
     <div>
@@ -88,7 +65,7 @@ export default function GrowthRecordList({ records, birthDate, gender, standard,
         <div className="max-h-96 overflow-y-auto">
           <div className="space-y-0.5">
           {filteredRecords.map(record => {
-            const value = getValue(record);
+            const value = record[activeType];
             const ageMonths = calculateAgeInMonths(birthDate, record.date);
             const percentile = value != null
               ? calculatePercentile(value, ageMonths, activeType, gender, standard)
@@ -100,14 +77,14 @@ export default function GrowthRecordList({ records, birthDate, gender, standard,
                 className="flex items-center justify-between py-3.5 px-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded-lg group transition-colors"
               >
                 <span className="text-gray-700 dark:text-gray-200 text-sm">
-                  {formatDate(record.date)}
+                  {record.date}
                 </span>
                 <div className="flex items-center gap-4">
                   <span className="text-blue-600 dark:text-blue-400 font-medium">
                     {value} {getMeasureTypeUnit(activeType)}
                   </span>
                   <span className="text-gray-400 dark:text-gray-500 text-sm w-12 text-right">
-                    {percentile != null ? `${Math.round(percentile)}%` : '----'}
+                    {formatPercentile(percentile)}
                   </span>
                   <div className="flex gap-1">
                     <button
