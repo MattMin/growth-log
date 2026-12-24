@@ -16,6 +16,12 @@ A web app for recording and tracking baby growth data, supporting height, weight
 - **Supabase Cloud Sync** — Store data via Supabase for cross-platform sync; falls back to localStorage when not configured
 - **Vercel Deployment** — One-click deploy to Vercel
 
+## Measurements and CSV
+
+Use YYYY-MM-DD from birth through the local current day. CSV also accepts YYYY/M/D and M/D/YYYY. Include Date and at least one measurement column. Supply positive numbers without units. Blank cells preserve existing values.
+
+Complementary rows for a date merge. Unchanged records are skipped. Conflicting values or multiple stored records for a date require manual review. A changed preview requires confirmation again. Writes stop on the first failure. Check saved records before reselecting the file to retry.
+
 ## Growth references and verification
 
 The [source manifest](scripts/growth-sources.json) pins files and SHA-256 hashes from [WHO Child Growth Standards](https://www.who.int/tools/child-growth-standards/standards), [WHO 2007](https://www.who.int/tools/growth-reference-data-for-5to19-years) and [CDC 2000](https://www.cdc.gov/growthcharts/cdc-data-files.htm). The app retains its 18-year cap.
@@ -70,7 +76,9 @@ Set the following variables:
 
 ### Access and migration
 
-Follow the [Supabase setup and migration guide](supabase/README.md). During maintenance, run [01-access.sql](supabase/01-access.sql), enable anonymous sign-ins, then switch clients. Bind each verified legacy owner with [02-bind-owner.sql](supabase/02-bind-owner.sql). A baby UUID can only restore existing access. A share ID allows one import within 24 hours. A recovery ID transfers ownership and must be kept private. Never restore the legacy open policies.
+Follow the [Supabase setup and migration guide](supabase/README.md). During maintenance, run [01-access.sql](supabase/01-access.sql), enable anonymous sign-ins, then follow the versioning rollout below. Bind each verified legacy owner with [02-bind-owner.sql](supabase/02-bind-owner.sql). A baby UUID can only restore existing access. A share ID allows one import within 24 hours. A recovery ID transfers ownership and must be kept private. Never restore the legacy open policies.
+
+For cloud deployments follow the [versioning rollout](supabase/VERSIONING.md). Run 04 before deploying and 05 afterwards. Script 07 is optional and requires per-group review.
 
 When Supabase is not configured, the app automatically uses browser localStorage.
 

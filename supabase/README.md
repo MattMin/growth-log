@@ -2,6 +2,8 @@
 
 适用于新项目和按旧版 README 建表的项目。全程在目标项目的 SQL Editor 中以管理员身份执行。前端只需要项目 URL 和公开 Key。不要把数据库密码、secret Key 或 service_role 放进前端。本目录不需要 CLI、Edge Functions 或 Realtime。
 
+**已完成首次配置的项目** 直接按 [第二批同步升级指南](VERSIONING.md) 进行，无需重新绑定。新项目按下文配置时也需在启动客户端前执行 04，启动新版后执行 05 和 08。
+
 ## 1. 备份与检查
 
 1. 已上线的项目先暂停写入，备份数据库并验证可恢复性。保存旧宝宝 UUID 和各设备对应关系，保留原浏览器站点数据。CSV 只能备份测量值，不能替代数据库备份。建议先在独立测试项目演练。
@@ -15,7 +17,7 @@
 2. 分段运行 [03-verify.sql](03-verify.sql)。记录数应与备份前一致。三张公开表的 rls_enabled 均为 true，anonymous_access 与 client_truncate 均为 false。策略只应有 own_membership、member_read、member_update、member_records。三个 public RPC 的 elevated 和 anon_execute 为 false，authenticated_execute 为 true。异常时保持维护状态。
 3. 在 Supabase Dashboard 的 **Authentication → Sign In / Providers** 开启允许新用户注册及 **Allow anonymous sign-ins**，保存。确认 Auth 的匿名注册频率限制适合家庭设备数量。公开部署前配置防滥用措施。当前客户端没有验证码组件，若 Auth 强制 CAPTCHA，先接入验证码并向 signInAnonymously 传入 captchaToken，再开放入口。不要为此关闭既有安全保护。
 4. 在项目设置中取得项目 URL 和 publishable Key（已有 legacy anon Key 也可）。保持应用原环境变量名 `NEXT_PUBLIC_SUPABASE_URL` 和 `NEXT_PUBLIC_SUPABASE_ANON_KEY`。切换环境变量后重新构建客户端。两项均不配置时继续用本地模式。使用 HTTPS 或 localhost，确保浏览器允许站点存储。不同域名、浏览器和隐私窗口会产生不同身份。
-5. 启用新版应用，刷新页面，展开首页「本机身份与恢复」，复制本机用户 ID，在 Authentication → Users 核对。注册或网络出错时先修复配置，勿清除站点数据。新项目可直接跳至第 4 节。
+5. 按 [同步升级指南](VERSIONING.md) 执行 04，再启用新版应用，刷新页面，展开首页「本机身份与恢复」，复制本机用户 ID，在 Authentication → Users 核对。注册或网络出错时先修复配置，勿清除站点数据。执行 05 和 08 后，新项目可直接跳至第 4 节。
 
 ## 3. 绑定旧宝宝
 

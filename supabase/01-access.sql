@@ -1,6 +1,13 @@
 -- Run as postgres in the SQL Editor during a maintenance window. One transaction.
 begin;
 set local lock_timeout = '5s';
+-- Replaying this bootstrap after 04 would reopen direct writes and revoke the new RPC.
+do $$
+begin
+  if to_regprocedure('public.write_growth(uuid,text,uuid,integer,jsonb)') is not null then
+    raise exception 'Versioning is installed. Do not re-run 01-access.sql.';
+  end if;
+end $$;
 create table if not exists public.babies (
   id uuid primary key default gen_random_uuid(),
   name text not null, birth_date date not null,

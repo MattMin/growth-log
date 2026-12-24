@@ -1,4 +1,9 @@
-export interface Baby {
+interface Versioned {
+  version?: number; // Local-only records have no server version.
+  updatedAt?: string;
+}
+
+export interface Baby extends Versioned {
   role?: 'owner' | 'editor';
   id?: string; // UUID, primary key in supabase
   recordName?: string; // deprecated, kept for localStorage compat
@@ -9,7 +14,7 @@ export interface Baby {
   avatar?: string; // base64 data URL for custom avatar
 }
 
-export interface GrowthRecord {
+export interface GrowthRecord extends Versioned {
   id?: string; // UUID, primary key in supabase
   recordName?: string; // deprecated, kept for localStorage compat
   babyId: string;

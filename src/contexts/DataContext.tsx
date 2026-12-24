@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { Baby, GrowthRecord } from '@/lib/types';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
+import { changedFields, cloudRecord, profileFields, recordFields, SyncError, watchResume, writeGrowth } from '@/lib/growth-sync';
 import { ensureIdentity, hiddenBabies, readIds, setHidden, redeem, ImportOperation } from '@/lib/cloud-access';
 import {
   getLocalBabies, saveLocalBaby, deleteLocalBaby, getLocalGrowthRecords,
@@ -18,27 +19,18 @@ interface DataContextType {
   babies: Baby[];
   loading: boolean;
   addBaby: (baby: Baby) => Promise<Baby>;
-  updateBaby: (baby: Baby) => Promise<Baby>;
+  updateBaby: (baby: Baby, original: Baby) => Promise<Baby>;
   removeBaby: (id: string) => Promise<void>;
   getGrowthRecords: (babyId: string) => Promise<GrowthRecord[]>;
-  addGrowthRecord: (record: GrowthRecord) => Promise<GrowthRecord>;
-  updateGrowthRecord: (record: GrowthRecord) => Promise<GrowthRecord>;
-  removeGrowthRecord: (id: string, babyId: string) => Promise<void>;
+  addGrowthRecord: (record: GrowthRecord, importing?: boolean) => Promise<GrowthRecord>;
+  updateGrowthRecord: (record: GrowthRecord, original: GrowthRecord, importing?: boolean) => Promise<GrowthRecord>;
+  removeGrowthRecord: (record: GrowthRecord) => Promise<void>;
   refreshBabies: () => Promise<void>;
   importBabyById: (code: string, operation: ImportOperation) => ReturnType<typeof redeem>;
   getBabyAvatar: (babyId: string) => Promise<string | undefined>;
 }
 
 const DataContext = createContext<DataContextType | null>(null);
-
-function profile(baby: Baby) {
-  return {
-    name: baby.name, gender: baby.gender, birth_date: baby.birthDate,
-    premature_birth_date: baby.prematureBirthDate || null,
-    // The list omits lazy-loaded avatars. Do not clear them on a name change.
-    ...(baby.avatar !== undefined && { avatar: baby.avatar }),
-  };
-}
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [userId, setUserId] = useState('');
@@ -48,6 +40,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [legacyIds, setLegacyIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const version = useRef(0);
+  const [accessRevision, setAccessRevision] = useState(0);
+  const authorized = useRef(new Map<string, Baby>());
   const avatarCache = useRef(new Map<string, Promise<string | undefined>>());
   const isSupabase = isSupabaseConfigured();
 
@@ -65,17 +59,27 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const list: Baby[] = [];
       for (;;) {
         const { data, error, count } = await sb.from('babies')
-          .select('id,name,birth_date,gender,premature_birth_date,baby_members!inner(role)', { count: 'exact' })
+          .select('id,name,birth_date,gender,premature_birth_date,version,updated_at,baby_members!inner(role)', { count: 'exact' })
           .order('created_at').order('id').range(list.length, list.length + 499);
         if (error || !data || count == null) throw new Error('读取宝宝列表失败');
         if (request !== version.current) return;
         for (const row of data) list.push({
-          id: row.id, name: row.name, birthDate: row.birth_date, gender: row.gender,
+          id: row.id, version: row.version, updatedAt: row.updated_at, name: row.name, birthDate: row.birth_date, gender: row.gender,
           prematureBirthDate: row.premature_birth_date ?? undefined, role: row.baby_members[0].role,
         });
         if (list.length >= count) break;
         if (!data.length) throw new Error('宝宝列表不完整');
       }
+      const next = new Map(list.map(b => [b.id!, b]));
+      let lostAccess = false;
+      for (const [id, previous] of authorized.current) {
+        const current = next.get(id);
+        if (!current || (previous.role === 'owner' && current.role !== 'owner')) lostAccess = true;
+        if (current?.version !== previous.version) avatarCache.current.delete(id);
+      }
+      authorized.current = next;
+      // Unmount open forms, sharing dialogs, previews and records on membership loss.
+      if (lostAccess) setAccessRevision(n => n + 1);
       const removed = new Set(hiddenBabies(uid));
       // A legacy local UUID is a migration hint only. It cannot establish membership.
       const known = new Set(list.map(baby => baby.id));
@@ -85,6 +89,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setCloudError(false);
     } catch {
       if (request !== version.current) return;
+      avatarCache.current.clear();
+      authorized.current.clear();
+      setLegacyIds([]);
       setBabies([]);
       setHiddenBabies([]);
       setCloudError(true);
@@ -95,7 +102,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void refreshBabies();
-  }, [refreshBabies]);
+    if (isSupabase) return watchResume(() => { void refreshBabies(); });
+  }, [refreshBabies, isSupabase]);
 
   useEffect(() => {
     if (!userId) return;
@@ -104,6 +112,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const { data } = sb.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || (session && session.user.id !== userId)) {
         // Never keep another session's cached profiles or records on screen.
+        version.current++;
+        avatarCache.current.clear();
+        authorized.current.clear();
+        setBabies([]);
+        setHiddenBabies([]);
+        setLegacyIds([]);
+        setAccessRevision(n => n + 1);
         window.location.reload();
       }
     });
@@ -114,7 +129,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const sb = getSupabase();
     let saved: Baby;
     if (sb) {
-      const { data, error } = await sb.rpc('create_baby', { profile: profile(baby) });
+      const { data, error } = await sb.rpc('create_baby', { profile: profileFields(baby) });
       if (error || !data) throw new Error('创建失败');
       saved = { ...baby, id: data, role: 'owner' };
     } else saved = saveLocalBaby(baby);
@@ -122,18 +137,26 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return saved;
   };
 
-  const updateBaby = async (baby: Baby) => {
-    const sb = getSupabase();
-    if (sb) {
-      const { error } = await sb.from('babies').update(profile(baby)).eq('id', baby.id).select('id').single();
-      if (error) throw new Error('更新失败');
-      if (baby.id && baby.avatar !== undefined) avatarCache.current.set(baby.id, Promise.resolve(baby.avatar));
-    } else saveLocalBaby(baby);
-    await refreshBabies();
-    if (sb && baby.avatar !== undefined) {
-      setBabies(list => list.map(item => item.id === baby.id ? { ...item, avatar: baby.avatar } : item));
+  const write = async (...args: Parameters<typeof writeGrowth>) => {
+    try {
+      return await writeGrowth(...args);
+    } catch (error) {
+      if (error instanceof SyncError) await refreshBabies();
+      throw error;
     }
-    return baby;
+  };
+
+  const updateBaby = async (baby: Baby, original: Baby) => {
+    const sb = getSupabase();
+    let saved: Baby;
+    if (sb) {
+      if (!original.id || original.id !== baby.id) throw new Error('缺少宝宝 ID');
+      const patch = changedFields(profileFields(baby), profileFields(original));
+      const result = await write(sb, 'profile', original.id, undefined, original.version, patch);
+      saved = { ...baby, ...result };
+    } else saved = saveLocalBaby(baby);
+    await refreshBabies();
+    return saved;
   };
 
   const removeBaby = async (id: string) => {
@@ -150,39 +173,41 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const size = 500;
     for (;;) {
       const { data, error, count } = await sb.from('growth_records')
-        .select('*', { count: 'exact' }).eq('baby_id', babyId)
+        .select('id,baby_id,date,version,updated_at,weight,height,head_circumference', { count: 'exact' }).eq('baby_id', babyId)
         .order('date').order('id').range(records.length, records.length + size - 1);
       if (error || !data || count == null) throw new Error('读取记录失败');
-      for (const row of data) records.push({
-        id: row.id, babyId: row.baby_id, date: row.date, weight: row.weight ?? undefined,
-        height: row.height ?? undefined, headCircumference: row.head_circumference ?? undefined,
-      });
+      for (const row of data) records.push(cloudRecord(row));
+      if (!count) {
+        // RLS also returns an empty list when access has been revoked.
+        const check = await sb.from('babies').select('id').eq('id', babyId).maybeSingle();
+        if (check.error) throw new Error('无法检查权限');
+        if (!check.data) {
+          await refreshBabies();
+          throw new SyncError('denied');
+        }
+      }
       if (records.length >= count) return records;
       if (!data.length) throw new Error('记录不完整');
     }
-  }, []);
+  }, [refreshBabies]);
 
-  const saveRecord = async (record: GrowthRecord, update: boolean) => {
+  const saveRecord = async (record: GrowthRecord, original?: GrowthRecord, importing = false) => {
     const sb = getSupabase();
     if (!sb) return saveLocalGrowthRecord(record);
-    const fields = {
-      date: record.date, weight: record.weight ?? null, height: record.height ?? null,
-      head_circumference: record.headCircumference ?? null,
-    };
-    const query = update
-      ? sb.from('growth_records').update(fields).eq('id', record.id).eq('baby_id', record.babyId)
-      : sb.from('growth_records').insert({ ...fields, baby_id: record.babyId });
-    const { data, error } = await query.select('id').single();
-    if (error || !data) throw new Error('保存记录失败');
-    return { ...record, id: data.id };
+    if (original && (!original.id || original.id !== record.id || original.babyId !== record.babyId)) {
+      throw new Error('记录与原始数据不匹配');
+    }
+    const fields = recordFields(record);
+    const action = original ? (importing ? 'import_update' : 'update') : (importing ? 'import' : 'add');
+    const result = await write(sb, action, record.babyId, original?.id, original?.version,
+      original ? changedFields(fields, recordFields(original)) : fields);
+    return { ...record, ...result };
   };
 
-  const removeGrowthRecord = async (id: string, babyId: string) => {
+  const removeGrowthRecord = async (record: GrowthRecord) => {
     const sb = getSupabase();
-    if (!sb) return deleteLocalGrowthRecord(id);
-    const { error } = await sb.from('growth_records').delete()
-      .eq('id', id).eq('baby_id', babyId).select('id').single();
-    if (error) throw new Error('删除记录失败');
+    if (!sb) return deleteLocalGrowthRecord(record.recordName!);
+    await write(sb, 'delete', record.babyId, record.id, record.version, {});
   };
 
   const getBabyAvatar = useCallback(async (id: string) => {
@@ -194,6 +219,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         const { data, error } = await sb.from('babies').select('avatar').eq('id', id).single();
         if (error) {
           cache.delete(id);
+          if (error.code === 'PGRST116' || error.code === '42501') await refreshBabies();
           return undefined;
         }
         return data.avatar ?? undefined;
@@ -201,7 +227,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       cache.set(id, request());
     }
     return cache.get(id);
-  }, []);
+  }, [refreshBabies]);
 
   const importBabyById = async (code: string, operation: ImportOperation) => {
     const sb = getSupabase();
@@ -215,11 +241,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <DataContext.Provider value={{
+    <DataContext.Provider key={accessRevision} value={{
       isSupabase, userId, cloudError, hidden, legacyIds, babies, loading,
       addBaby, updateBaby, removeBaby, getGrowthRecords,
-      addGrowthRecord: record => saveRecord(record, false),
-      updateGrowthRecord: record => saveRecord(record, true),
+      addGrowthRecord: (record, importing) => saveRecord(record, undefined, importing),
+      updateGrowthRecord: saveRecord,
       removeGrowthRecord, refreshBabies, importBabyById, getBabyAvatar,
     }}>
       {children}

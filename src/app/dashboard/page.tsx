@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useData } from '@/contexts/DataContext';
+import { SyncError } from '@/lib/growth-sync';
 import { Baby } from '@/lib/types';
 import BabyAccess, { CopyValue } from '@/components/BabyAccess';
 import BabyCard from '@/components/BabyCard';
@@ -21,16 +22,21 @@ export default function DashboardPage() {
     if (saving) return;
     setSaving(true);
     try {
-      if (baby.id || baby.recordName) {
-        await updateBaby(baby);
+      if (editingBaby) {
+        await updateBaby(baby, editingBaby);
       } else {
         const saved = await addBaby(baby);
         if (saved.role === 'owner') setManaging(saved);
       }
       setShowForm(false);
       setEditingBaby(null);
-    } catch {
-      alert('保存失败，请检查网络及编辑权限。');
+    } catch (error) {
+      if (error instanceof SyncError && error.reason === 'conflict') {
+        if (confirm('宝宝资料已在其他设备修改，本次未覆盖。确定关闭草稿并查看最新资料？取消可保留输入以便核对。')) {
+          setShowForm(false);
+          setEditingBaby(null);
+        }
+      } else alert(error instanceof SyncError ? error.message : '保存失败，请检查网络及编辑权限。');
     } finally {
       setSaving(false);
     }
@@ -109,7 +115,7 @@ export default function DashboardPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           {babies.map(baby => (
             <BabyCard
-              key={baby.id || baby.recordName}
+              key={baby.id ? baby.id + ":" + baby.version : baby.recordName}
               baby={baby}
               onEdit={handleEdit}
               onDelete={handleDelete}

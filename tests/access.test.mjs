@@ -1,23 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { bootstrap, owner, editor, other, legacy } from './pg-fixture.mjs';
 import { PGlite } from '@electric-sql/pglite';
 
 const sql = name => readFile(new URL('../supabase/' + name, import.meta.url), 'utf8');
 const migration = await sql('01-access.sql');
 const binding = await sql('02-bind-owner.sql');
-const [owner, editor, other, legacy] = Array.from({ length: 4 }, () => randomUUID());
-const bootstrap = `
-  create role anon;
-  create role authenticated;
-  create schema auth;
-  create table auth.users(id uuid primary key);
-  create function auth.uid() returns uuid language sql stable as
-    $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
-  grant usage on schema auth to authenticated;
-  insert into auth.users values ('${owner}'), ('${editor}'), ('${other}');
-`;
 
 test('PostgreSQL access policies and RPCs in an isolated database', async t => {
   const db = new PGlite();

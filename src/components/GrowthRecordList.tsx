@@ -10,7 +10,7 @@ interface GrowthRecordListProps {
   gender: 'male' | 'female';
   standard: string;
   onEdit: (record: GrowthRecord) => void;
-  onDelete: (recordName: string) => void;
+  onDelete: (record: GrowthRecord) => void;
 }
 
 export default function GrowthRecordList({ records, birthDate, gender, standard, onEdit, onDelete }: GrowthRecordListProps) {
@@ -96,7 +96,7 @@ export default function GrowthRecordList({ records, birthDate, gender, standard,
                       </svg>
                     </button>
                     <button
-                      onClick={() => { const id = record.id || record.recordName; if (id) onDelete(id); }}
+                      onClick={() => onDelete(record)}
                       className="p-1 text-gray-400 hover:text-red-500"
                     >
                       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">

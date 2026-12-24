@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useData } from '@/contexts/DataContext';
 import { GrowthRecord, MeasureType } from '@/lib/types';
@@ -8,6 +8,8 @@ import { AVAILABLE_STANDARDS } from '@/lib/growth-standards';
 import GrowthRecordList from '@/components/GrowthRecordList';
 import GrowthRecordForm from '@/components/GrowthRecordForm';
 import GrowthChart from '@/components/GrowthChart';
+import { SyncError } from '@/lib/growth-sync';
+import { csvHeaders, duplicateDays } from '@/lib/measurements';
 import CsvImport from '@/components/CsvImport';
 
 type ViewMode = 'list' | 'chart';
@@ -16,7 +18,7 @@ export default function BabyDetailPage() {
   const params = useParams();
   const router = useRouter();
   const babyId = params.id as string;
-  const { babies, loading: initializing, cloudError, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
+  const { babies, refreshBabies, isSupabase, loading: initializing, cloudError, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
 
   const baby = babies.find(b => (b.id || b.recordName) === babyId);
   const [failed, setFailed] = useState(false);
@@ -30,10 +32,17 @@ export default function BabyDetailPage() {
   const [chartType, setChartType] = useState<MeasureType>('weight');
   const [showSettings, setShowSettings] = useState(false);
 
+  const request = useRef(0);
   const loadRecords = useCallback(async () => {
+    const sequence = ++request.current;
     const data = await getGrowthRecords(babyId);
-    setRecords(data);
+    if (sequence === request.current) setRecords(data);
+    return data;
   }, [babyId, getGrowthRecords]);
+
+  useEffect(() => {
+    if (isSupabase) void refreshBabies();
+  }, [babyId, isSupabase, refreshBabies]);
 
   useEffect(() => {
     if (initializing) return;
@@ -41,67 +50,49 @@ export default function BabyDetailPage() {
       router.replace('/dashboard');
       return;
     }
-    let active = true;
+    const sequence = ++request.current;
     getGrowthRecords(babyId).then(data => {
-      if (active) {
-        setRecords(data);
-        setLoading(false);
-        setFailed(false);
-      }
-    }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
-  }, [initializing, baby, babyId, router, getGrowthRecords]);
+      if (sequence !== request.current) return;
+      setRecords(data);
+      setLoading(false);
+      setFailed(false);
+    }).catch(() => {
+      if (sequence === request.current) setFailed(true);
+    });
+  }, [initializing, baby, router, babyId, getGrowthRecords]);
 
   const handleSaveRecord = async (record: GrowthRecord) => {
     try {
-      if (record.id || record.recordName) await updateGrowthRecord(record);
+      if (editingRecord) await updateGrowthRecord(record, editingRecord);
       else await addGrowthRecord(record);
-    } catch {
-      alert('保存失败，请检查网络和编辑权限。');
-      return;
+    } catch (error) {
+      if (error instanceof SyncError && error.reason === 'conflict') {
+        if (!confirm('这条记录已被修改或删除，本次未覆盖。确定关闭草稿并重新加载？取消可保留输入以便核对。')) return;
+      } else {
+        alert(error instanceof SyncError ? error.message : '保存失败，请检查网络和编辑权限。');
+        return;
+      }
     }
     setShowRecordForm(false);
     setEditingRecord(null);
     await loadRecords().catch(() => setFailed(true));
   };
 
-  const handleDeleteRecord = async (id: string) => {
-    if (!confirm('确定要删除此记录吗？')) return;
+  const handleDeleteRecord = async (record: GrowthRecord) => {
+    if (!confirm(`确定删除 ${record.date} 的整条记录（包括所有测量值）吗？`)) return;
     try {
-      await removeGrowthRecord(id, babyId);
-    } catch {
-      alert('删除失败，请检查网络和编辑权限。');
+      await removeGrowthRecord(record);
+    } catch (error) {
+      alert(error instanceof SyncError ? error.message : '删除失败，请检查网络和编辑权限。');
       return;
     }
     await loadRecords().catch(() => setFailed(true));
   };
 
-  const handleCsvImport = async (importedRecords: GrowthRecord[]) => {
-    const existingRecords = await getGrowthRecords(babyId);
-    const existingByDate = new Map(existingRecords.map(r => [r.date, r]));
-
-    for (const record of importedRecords) {
-      const existing = existingByDate.get(record.date);
-      if (existing) {
-        // Update only if values differ
-        const sameWeight = existing.weight === record.weight;
-        const sameHeight = existing.height === record.height;
-        const sameHead = existing.headCircumference === record.headCircumference;
-        if (!sameWeight || !sameHeight || !sameHead) {
-          await updateGrowthRecord({ ...record, id: existing.id, recordName: existing.recordName });
-        }
-      } else {
-        await addGrowthRecord(record);
-      }
-    }
-    await loadRecords();
-    setShowCsvImport(false);
-  };
-
   const handleCsvExport = () => {
     if (records.length === 0) return;
-    const header = 'Date,Weight (kg),Height (cm),Head Circumference (cm)';
-    const rows = records
+    const header = csvHeaders.join(',');
+    const rows = [...records]
       .sort((a, b) => a.date.localeCompare(b.date))
       .map(r => {
         const w = r.weight != null ? r.weight : '';
@@ -131,6 +122,7 @@ export default function BabyDetailPage() {
     );
   }
 
+  const duplicates = duplicateDays(records);
   const measureTypes: MeasureType[] = ['weight', 'height', 'headCircumference'];
   const measureLabels: Record<MeasureType, string> = {
     weight: '体重',
@@ -157,6 +149,25 @@ export default function BabyDetailPage() {
           </p>
         </div>
       </div>
+
+      {duplicates.length > 0 && (
+        <details className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <summary className="cursor-pointer">{duplicates.length} 天有多条记录，展开核对</summary>
+          <p className="my-2">同一天可能测量多次。请确认后再编辑或删除，建议先导出备份。</p>
+          {duplicates.map(({ date, kind, rows }) => (
+            <div key={date} className="mt-3">
+              <strong>{date} · {kind}</strong>
+              {rows.map(row => (
+                <div key={row.id || row.recordName} className="flex flex-wrap items-center gap-3 py-2 text-xs">
+                  <span className="flex-1">体重 {row.weight ?? '—'} kg · 身高 {row.height ?? '—'} cm · 头围 {row.headCircumference ?? '—'} cm</span>
+                  <button onClick={() => { setEditingRecord(row); setShowRecordForm(true); }}>编辑</button>
+                  <button className="text-red-500" onClick={() => handleDeleteRecord(row)}>删除</button>
+                </div>
+              ))}
+            </div>
+          ))}
+        </details>
+      )}
 
       {/* Toolbar */}
       <div className="flex items-center justify-between mb-4">
@@ -319,6 +330,7 @@ export default function BabyDetailPage() {
       {showRecordForm && (
         <GrowthRecordForm
           babyId={babyId}
+          birthDate={baby.birthDate}
           record={editingRecord}
           onSave={handleSaveRecord}
           onCancel={() => { setShowRecordForm(false); setEditingRecord(null); }}
@@ -328,7 +340,9 @@ export default function BabyDetailPage() {
       {showCsvImport && (
         <CsvImport
           babyId={babyId}
-          onImport={handleCsvImport}
+          birthDate={baby.birthDate}
+          records={records}
+          reload={loadRecords}
           onCancel={() => setShowCsvImport(false)}
         />
       )}

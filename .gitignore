@@ -42,3 +42,6 @@ requirements/pages/
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local database backups
+/db_backup/

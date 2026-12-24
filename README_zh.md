@@ -16,6 +16,12 @@
 - **Supabase 云同步** — 通过 Supabase 存储数据，支持跨平台数据同步；未配置时自动使用 localStorage
 - **Vercel 部署** — 开箱即用，支持一键部署到 Vercel
 
+## 测量记录与 CSV
+
+日期使用 YYYY-MM-DD，范围从出生当天到本机今天。CSV 也支持 YYYY/M/D 和 M/D/YYYY。表头须包含 Date 和至少一个测量列，数值须为正数，单位写在表头。空白单元格保留已有值。
+
+同一天的互补行会合并，重复导入不变的记录会跳过。同日同一指标有冲突或已有多条历史记录时，整天跳过并提示核对，不删除历史数据。导入前会重新读取记录，若预览变化需再次确认。逐条写入中途出错会停止，已保存部分保留，核对后可重选文件重试。
+
 ## 生长参考数据与验证
 
 参考数据来自 [WHO 儿童生长标准](https://www.who.int/tools/child-growth-standards/standards)、[WHO 2007](https://www.who.int/tools/growth-reference-data-for-5to19-years) 和 [CDC 2000](https://www.cdc.gov/growthcharts/cdc-data-files.htm)。项目保留 18 岁的展示上限。原始文件链接和 SHA-256 见 [来源清单](scripts/growth-sources.json)。
@@ -71,7 +77,9 @@ cp .env.local.example .env.local
 
 ### 权限与旧数据迁移
 
-请按 [Supabase 配置和迁移指南](supabase/README.md) 操作。维护期间执行 [01-access.sql](supabase/01-access.sql)，开启匿名登录并切换新版客户端。已有宝宝需核实归属后逐个执行 [02-bind-owner.sql](supabase/02-bind-owner.sql)。旧 UUID 仅供已有成员重新显示。新设备使用分享 ID，所有者另存恢复 ID。
+请按 [Supabase 配置和迁移指南](supabase/README.md) 操作。维护期间执行 [01-access.sql](supabase/01-access.sql)，开启匿名登录并按下方升级顺序切换客户端。已有宝宝需核实归属后逐个执行 [02-bind-owner.sql](supabase/02-bind-owner.sql)。旧 UUID 仅供已有成员重新显示。新设备使用分享 ID，所有者另存恢复 ID。
+
+云端多设备同步请同时按 [第二批升级指南](supabase/VERSIONING.md) 操作。部署前执行 04，部署后执行 05 并用 08 验证。07 为可选的单组历史数据合并，需先人工核对。
 
 未配置 Supabase 时，应用会自动使用浏览器 localStorage 存储数据。
 
