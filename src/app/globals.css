@@ -145,6 +145,12 @@ small {
 .recent {
   margin: 0;
 }
+.recent[data-expanded="true"] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+}
 .percent {
   color: var(--sub);
   width: 42px;
@@ -942,6 +948,7 @@ header {
   .chart .layout {
     grid-template-columns: 1.35fr 1fr;
     gap: 18px;
+    align-items: start;
   }
   .cards {
     gap: 20px;
@@ -951,9 +958,6 @@ header {
   }
   .last .row {
     min-height: 46px;
-  }
-  .chart .layout section:last-child {
-    align-self: start;
   }
 }
 @media (max-width: 370px) {
@@ -1041,8 +1045,7 @@ header {
   }
 }
 @media (max-width: 759px) {
-  .last .row:nth-of-type(n + 3),
-  .chart .stat:nth-of-type(n + 4) {
+  .last .row:nth-of-type(n + 3) {
     display: none;
   }
 }

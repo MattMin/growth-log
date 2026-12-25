@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useData } from '@/contexts/DataContext';
 import { GrowthRecord, MeasureType } from '@/lib/types';
 import { Button, Chip, Spinner } from '@heroui/react';
-import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, ChevronLeft, ChevronRight, Download, Expand, Plus, Settings, Shrink, Upload } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, ChevronLeft, ChevronUp, Download, Expand, Plus, Settings, Shrink, Upload } from 'lucide-react';
 import { Options, Panel, Portrait } from '@/components/GameUI';
 import GrowthOverview from '@/components/GrowthOverview';
 import ShareOverview from '@/components/ShareOverview';
@@ -21,6 +21,7 @@ import { csvHeaders, duplicateDays } from '@/lib/measurements';
 import CsvImport from '@/components/CsvImport';
 
 type ViewMode = 'overview' | 'list' | 'chart';
+const RECENT_RECORD_LIMIT = 8;
 
 export default function BabyDetailPage() {
   const params = useParams();
@@ -34,6 +35,7 @@ export default function BabyDetailPage() {
   const [loading, setLoading] = useState(true);
   const shortcut = asMeasure(useSearchParams().get('measure'));
   const [viewMode, setViewMode] = useState<ViewMode>(shortcut ? 'chart' : 'overview');
+  const [recordsExpanded, setRecordsExpanded] = useState(false);
   const [ascending, setAscending] = useState(false);
   const [full, setFull] = useState(false);
   const [avatar, setAvatar] = useState<{ id: string; src?: string }>();
@@ -46,6 +48,7 @@ export default function BabyDetailPage() {
   const [chartType, setChartType] = useState<MeasureType>(shortcut ?? 'weight');
   const [showSettings, setShowSettings] = useState(false);
   const overviewRef = useRef<HTMLDivElement>(null);
+  const recordsSectionRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const id = baby?.id;
@@ -148,6 +151,8 @@ export default function BabyDetailPage() {
   const chart = viewMode === 'chart';
   const overview = viewMode === 'overview';
   const rows = overview ? [] : measurementRows(records, chartType, !chart && ascending);
+  const canExpandRecords = chart && rows.length > RECENT_RECORD_LIMIT;
+  const showAllChartRecords = canExpandRecords && recordsExpanded;
   const latest = rows[0];
   const sex = baby.gender === 'male' ? '男孩' : '女孩';
   const percentile = (row: GrowthRecord, type: MeasureType) => {
@@ -163,8 +168,20 @@ export default function BabyDetailPage() {
     </div>
   );
   const navigate = (view: ViewMode) => {
+    setRecordsExpanded(false);
     setViewMode(view);
     window.scrollTo(0, 0);
+  };
+  const changeMeasure = (type: MeasureType) => {
+    setRecordsExpanded(false);
+    setChartType(type);
+  };
+  const toggleRecords = () => {
+    const section = recordsSectionRef.current;
+    if (showAllChartRecords && section && section.getBoundingClientRect().top < 0) {
+      section.scrollIntoView({ block: 'start' });
+    }
+    setRecordsExpanded(!showAllChartRecords);
   };
   const returnToOverview = () => {
     navigate('overview');
@@ -221,7 +238,7 @@ export default function BabyDetailPage() {
           onChart={type => { setChartType(type); navigate('chart'); }} onList={listRecords} />
       ) : (
         <>
-          <Options label="测量项目" items={measures} value={chartType} onChange={setChartType} describe={getMeasureTypeLabel} />
+          <Options label="测量项目" items={measures} value={chartType} onChange={changeMeasure} describe={getMeasureTypeLabel} />
           <div className="layout">
             {chart ? (
               <section>
@@ -252,14 +269,21 @@ export default function BabyDetailPage() {
                 </Button>
               </section>
             )}
-            <section>
+            <section ref={recordsSectionRef}>
               {chart ? (
-                <div className="between recent">
-                  <h2>近期记录</h2>
-                  <Button variant="ghost" onPress={() => navigate('list')}>查看全部<ChevronRight /></Button>
+                <div className="between recent" data-expanded={showAllChartRecords}>
+                  <h2>{showAllChartRecords ? '全部记录' : '近期记录'}</h2>
+                  {canExpandRecords && (
+                    <Button variant="ghost" aria-expanded={showAllChartRecords} aria-controls="growth-records" onPress={toggleRecords}>
+                      {showAllChartRecords ? <>收起<ChevronUp /></> : <>查看全部<ChevronDown /></>}
+                    </Button>
+                  )}
                 </div>
               ) : <div className="between my-3"><small>{standard} · {sex}百分位</small>{csv}</div>}
-              <GrowthRecordList rows={chart ? rows.slice(0, 8) : rows} type={chartType} percentile={percentile} onEdit={edit} />
+              <div id="growth-records">
+                <GrowthRecordList rows={chart && !showAllChartRecords ? rows.slice(0, RECENT_RECORD_LIMIT) : rows}
+                  type={chartType} percentile={percentile} onEdit={edit} />
+              </div>
             </section>
           </div>
         </>
