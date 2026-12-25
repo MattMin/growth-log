@@ -143,7 +143,7 @@ export default function BabyCard({ baby, onEdit, onDelete, onManage, loadAvatar 
   return (
     <div ref={cardRef} className="baby-card">
       <div hidden={!swiped && !offsetX} className="absolute inset-y-0 right-0" style={{ width: ACTION_WIDTH }}>
-        <button tabIndex={swiped ? 0 : -1} className="h-full w-1/2 bg-blue-700 text-white"
+        <button tabIndex={swiped ? 0 : -1} disabled={Boolean(baby.id && !baby.version)} className="h-full w-1/2 bg-blue-700 text-white disabled:opacity-50"
           onClick={() => { closeSwiped(); onEdit({ ...baby, avatar: avatarSrc }); }}>编辑</button>
         <button tabIndex={swiped ? 0 : -1} className="h-full w-1/2 bg-red-700 text-white"
           onClick={() => { closeSwiped(); if (babyKey) onDelete(babyKey); }}>{baby.role ? '移除' : '删除'}</button>
@@ -151,7 +151,7 @@ export default function BabyCard({ baby, onEdit, onDelete, onManage, loadAvatar 
       <article style={{ transform: 'translateX(' + offsetX + 'px)' }}
         onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} onTouchCancel={closeSwiped}>
         <div className="between">
-          <Link href={href} className="profile">
+          <Link href={href} prefetch className="profile">
             <Portrait gender={baby.gender} avatar={avatarSrc} />
             <div className="min-w-0">
               <h2>{baby.name}<ChevronRight size={16} /></h2>
@@ -167,7 +167,7 @@ export default function BabyCard({ baby, onEdit, onDelete, onManage, loadAvatar 
         </div>
         <div className="metrics" onPointerUp={() => setPressedMetric(null)} onPointerCancel={() => setPressedMetric(null)}>
           {metrics.map(({ type, label, Icon }) => (
-            <Link key={type} prefetch={false} href={href + '?measure=' + type}
+            <Link key={type} href={href + '?measure=' + type}
               data-pressed={pressedMetric === type || undefined}
               onPointerDown={event => { if (event.pointerType !== 'mouse') setPressedMetric(type); }}>
               <Icon />{label}

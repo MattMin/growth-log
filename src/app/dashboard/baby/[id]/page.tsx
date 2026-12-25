@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { useData } from '@/contexts/DataContext';
+import { useData, useGrowthRecords } from '@/contexts/DataContext';
 import type { GrowthMetric, GrowthRecord, GrowthStandard } from '@/lib/types';
-import { Button, Chip, Spinner } from '@heroui/react';
-import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, ChevronLeft, ChevronUp, Download, Plus, Settings, Upload } from 'lucide-react';
+import { Button, Chip } from '@heroui/react';
+import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, ChevronLeft, ChevronUp, Download, Plus, Settings, Star, Upload } from 'lucide-react';
 import { Options, Panel, Portrait } from '@/components/GameUI';
 import GrowthOverview from '@/components/GrowthOverview';
 import ShareOverview from '@/components/ShareOverview';
@@ -16,24 +16,33 @@ import { calculateMeasurementAge, calculatePercentile, formatPercentile, getMeas
 import GrowthRecordList from '@/components/GrowthRecordList';
 import GrowthRecordForm from '@/components/GrowthRecordForm';
 import GrowthChart from '@/components/GrowthChart';
-import { SyncError } from '@/lib/growth-sync';
+import { SyncError, watchResume } from '@/lib/growth-sync';
 import { csvHeaders, duplicateDays } from '@/lib/measurements';
 import CsvImport from '@/components/CsvImport';
+import BabyDetailLoading, { GrowthPlaceholder } from './loading';
+
+const EMPTY_RECORDS: GrowthRecord[] = [];
 
 type ViewMode = 'overview' | 'list' | 'chart';
 const RECENT_RECORD_LIMIT = 4;
 
 export default function BabyDetailPage() {
   const params = useParams();
-  const router = useRouter();
+  const shortcut = asMeasure(useSearchParams().get('measure'));
   const babyId = params.id as string;
+  return <BabyDetail key={babyId} babyId={babyId} shortcut={shortcut} />;
+}
+
+function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMetric }) {
+  const router = useRouter();
   const { babies, getBabyAvatar, refreshBabies, isSupabase, loading: initializing, cloudError, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
 
   const baby = babies.find(b => (b.id || b.recordName) === babyId);
-  const [failed, setFailed] = useState(false);
-  const [records, setRecords] = useState<GrowthRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const shortcut = asMeasure(useSearchParams().get('measure'));
+  const snapshot = useGrowthRecords(babyId);
+  const records = snapshot?.records ?? EMPTY_RECORDS;
+  const hasRecords = snapshot?.records !== undefined;
+  const hasBaby = Boolean(baby);
+  const avatarVersion = baby?.version;
   const [viewMode, setViewMode] = useState<ViewMode>(shortcut ? 'chart' : 'overview');
   const [recordsExpanded, setRecordsExpanded] = useState(false);
   const [ascending, setAscending] = useState(false);
@@ -50,20 +59,18 @@ export default function BabyDetailPage() {
   const overviewRef = useRef<HTMLDivElement>(null);
   const recordsSectionRef = useRef<HTMLElement>(null);
 
+  const cloudBabyId = baby?.id;
   useEffect(() => {
-    const id = baby?.id;
+    const id = cloudBabyId;
     if (!id || !isSupabase) return;
     let active = true;
     getBabyAvatar(id).then(src => { if (active) setAvatar({ id, src }); });
     return () => { active = false; };
-  }, [baby, getBabyAvatar, isSupabase]);
+  }, [avatarVersion, cloudBabyId, getBabyAvatar, isSupabase]);
 
-  const request = useRef(0);
-  const loadRecords = useCallback(async () => {
-    const sequence = ++request.current;
-    const data = await getGrowthRecords(babyId);
-    if (sequence === request.current) setRecords(data);
-    return data;
+  const refreshRecords = useCallback(() => {
+    // The cache exposes read errors to the relevant data section.
+    void getGrowthRecords(babyId).catch(() => {});
   }, [babyId, getGrowthRecords]);
 
   useEffect(() => {
@@ -71,21 +78,14 @@ export default function BabyDetailPage() {
   }, [babyId, isSupabase, refreshBabies]);
 
   useEffect(() => {
-    if (initializing) return;
-    if (!baby) {
+    if (initializing || cloudError) return;
+    if (!hasBaby) {
       router.replace('/dashboard');
       return;
     }
-    const sequence = ++request.current;
-    getGrowthRecords(babyId).then(data => {
-      if (sequence !== request.current) return;
-      setRecords(data);
-      setLoading(false);
-      setFailed(false);
-    }).catch(() => {
-      if (sequence === request.current) setFailed(true);
-    });
-  }, [initializing, baby, router, babyId, getGrowthRecords]);
+    refreshRecords();
+    if (isSupabase) return watchResume(refreshRecords);
+  }, [initializing, hasBaby, cloudError, isSupabase, router, refreshRecords]);
 
   const handleSaveRecord = async (record: GrowthRecord) => {
     try {
@@ -101,7 +101,7 @@ export default function BabyDetailPage() {
     }
     setShowRecordForm(false);
     setEditingRecord(null);
-    await loadRecords().catch(() => setFailed(true));
+    refreshRecords();
   };
 
   const handleDeleteRecord = async (record: GrowthRecord) => {
@@ -118,7 +118,7 @@ export default function BabyDetailPage() {
       setBusy(false);
       setDeleting(null);
     }
-    await loadRecords().catch(() => setFailed(true));
+    refreshRecords();
   };
 
   const handleCsvExport = () => {
@@ -142,10 +142,17 @@ export default function BabyDetailPage() {
     URL.revokeObjectURL(url);
   };
 
-  if (failed || cloudError) return (
-    <Button onPress={() => window.location.reload()}>数据加载失败，点击重试</Button>
+  if (cloudError) return (
+    <Button onPress={() => void refreshBabies()}>数据加载失败，点击重试</Button>
   );
-  if (loading || !baby) return <div className="loading"><Spinner aria-label="加载中" /></div>;
+  if (!baby) return <BabyDetailLoading />;
+
+  const recordError = snapshot?.failed && (
+    <div className="panel my-3 flex items-center justify-between gap-3">
+      <p role="alert">{hasRecords ? '无法更新记录，当前显示上次读取的数据。' : '无法读取成长记录。'}</p>
+      <Button variant="secondary" onPress={refreshRecords}>重试</Button>
+    </div>
+  );
 
   const duplicates = duplicateDays(records);
   const chart = viewMode === 'chart';
@@ -163,7 +170,7 @@ export default function BabyDetailPage() {
   const standards = <Options label="生长标准" items={AVAILABLE_STANDARDS} value={standard} onChange={setStandard} />;
   const csv = (
     <div className="csv">
-      <Button variant="ghost" onPress={() => { setShowSettings(false); setShowCsvImport(true); }}><Upload />导入</Button>
+      <Button variant="ghost" isDisabled={!hasRecords} onPress={() => { setShowSettings(false); setShowCsvImport(true); }}><Upload />导入</Button>
       <Button variant="ghost" onPress={handleCsvExport} isDisabled={!records.length}><Download />导出</Button>
     </div>
   );
@@ -211,7 +218,7 @@ export default function BabyDetailPage() {
           <span><b>{baby.name}<ChevronDown size={18} /></b>{calendarAge(baby.birthDate, localDate())}</span>
         </button>
         {!overview && <Button className="miniAdd" isIconOnly aria-label="新增记录" onPress={add}><Plus /></Button>}
-        {overview && <ShareOverview overviewRef={overviewRef} />}
+        {overview && <ShareOverview overviewRef={overviewRef} disabled={!hasRecords} />}
         <Button isIconOnly variant="ghost" aria-label="选项" onPress={() => setShowSettings(true)}><Settings /></Button>
       </header>
       {duplicates.length > 0 && (
@@ -233,7 +240,14 @@ export default function BabyDetailPage() {
         </details>
       )}
 
-      {overview ? (
+      {overview && <div className="hero"><h1>成长概览</h1><Star className="star" fill="#ffda3a" strokeWidth={2.6} /></div>}
+      {recordError}
+      {!hasRecords ? (
+        <>
+          {!overview && <Options label="测量项目" items={measures} value={chartType} onChange={changeMeasure} describe={getMeasureTypeLabel} />}
+          {!snapshot?.failed && <GrowthPlaceholder />}
+        </>
+      ) : overview ? (
         <GrowthOverview records={records} percentile={percentile} onAdd={add} onEdit={edit}
           onChart={type => { setChartType(type); navigate('chart'); }} onList={listRecords} />
       ) : (
@@ -317,7 +331,7 @@ export default function BabyDetailPage() {
           babyId={babyId}
           birthDate={baby.birthDate}
           records={records}
-          reload={loadRecords}
+          reload={() => getGrowthRecords(babyId, true)}
           onCancel={() => setShowCsvImport(false)}
         />
       )}

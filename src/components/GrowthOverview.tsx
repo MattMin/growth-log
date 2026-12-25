@@ -1,7 +1,7 @@
 'use client';
 
 import { Button, Chip } from '@heroui/react';
-import { Activity, Baby as Head, ChevronRight, Plus, Ruler, Star, Weight } from 'lucide-react';
+import { Activity, Baby as Head, ChevronRight, Plus, Ruler, Weight } from 'lucide-react';
 import { getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
 import { displayNumber, measurementRows, measurementValue, measures } from '@/lib/growth-view';
 import type { GrowthMetric, GrowthRecord } from '@/lib/types';
@@ -42,7 +42,6 @@ export default function GrowthOverview({ records, percentile, onChart, onEdit, o
   const ordered = measurementRows(records);
   return (
     <>
-      <div className="hero"><h1>成长概览</h1><Star className="star" fill="#ffda3a" strokeWidth={2.6} /></div>
       <p className="date">{ordered.length ? '最近测量 · ' + ordered[0].date : '暂无测量'}</p>
       <div className="arena">
         <div>

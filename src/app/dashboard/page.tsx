@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Spinner } from '@heroui/react';
+import { Button } from '@heroui/react';
 import { Plus } from 'lucide-react';
 import Header from '@/components/Header';
 import { Panel, Portrait } from '@/components/GameUI';
@@ -14,7 +14,7 @@ import BabyForm from '@/components/BabyForm';
 import ImportById from '@/components/ImportById';
 
 export default function DashboardPage() {
-  const { userId, cloudError, hidden, legacyIds, importBabyById, babies, loading, addBaby, updateBaby, removeBaby, isSupabase, getBabyAvatar } = useData();
+  const { userId, cloudError, hidden, legacyIds, importBabyById, babies, loading, addBaby, updateBaby, removeBaby, isSupabase, getBabyAvatar, refreshBabies } = useData();
   const [showForm, setShowForm] = useState(false);
   const [editingBaby, setEditingBaby] = useState<Baby | null>(null);
   const [showImportById, setShowImportById] = useState(false);
@@ -22,6 +22,7 @@ export default function DashboardPage() {
   const [removing, setRemoving] = useState<string>();
   const [managing, setManaging] = useState<Baby | null>(null);
   const [saving, setSaving] = useState(false);
+  const [restoring, setRestoring] = useState<string>();
 
   const handleSave = async (baby: Baby) => {
     if (saving) return;
@@ -65,23 +66,21 @@ export default function DashboardPage() {
     }
   };
 
-  if (loading) return <div className="loading"><Spinner aria-label="加载中" /></div>;
-
-  if (cloudError) return (
-    <div role="alert" className="panel">
-      <p>无法读取数据，请检查网络、浏览器存储、Supabase 匿名登录及权限配置。</p>
-      <Button onPress={() => window.location.reload()}>重新加载</Button>
-    </div>
-  );
-
   return (
     <div className="home">
-      <Header onImport={() => setShowImportById(true)} />
+      <Header onImport={() => setShowImportById(true)} disabled={loading || cloudError} />
       <div className="between my-6">
         <h1>我的宝宝</h1>
-        <Button onPress={() => { setEditingBaby(null); setShowForm(true); }}><Plus />添加宝宝</Button>
+        <Button isDisabled={loading || cloudError} onPress={() => { setEditingBaby(null); setShowForm(true); }}><Plus />添加宝宝</Button>
       </div>
-      {babies.length === 0 ? (
+      {loading ? (
+        <div className="panel h-44 animate-pulse motion-reduce:animate-none" aria-busy="true" aria-label="正在读取宝宝列表" />
+      ) : cloudError ? (
+        <div role="alert" className="panel">
+          <p>无法读取数据，请检查网络、浏览器存储、Supabase 匿名登录及权限配置。</p>
+          <Button onPress={() => void refreshBabies()}>重新加载</Button>
+        </div>
+      ) : babies.length === 0 ? (
         <div className="panel flex flex-col items-center gap-4">
           <Portrait gender="male" size={82} />
           <h2>还没有添加宝宝</h2>
@@ -102,7 +101,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {isSupabase && (
+      {isSupabase && !loading && !cloudError && (
         <details className="panel mt-6 text-sm">
           <summary className="cursor-pointer">本机身份与恢复{legacyIds.length > 0 ? ' · 有旧 ID 待核对' : ''}</summary>
           <div className="mt-3 space-y-3">
@@ -112,10 +111,12 @@ export default function DashboardPage() {
             {legacyIds.length > 0 && <p>以下旧 ID 暂无权限。请管理员核实归属后绑定，或向所有者索取分享 ID。</p>}
             {legacyIds.map(id => <CopyValue key={id} label="旧宝宝 ID" value={id} />)}
             {hidden.map(baby => (
-              <button key={baby.id} className="block text-blue-500" onClick={async () => {
+              <button key={baby.id} disabled={Boolean(restoring)} className="block text-blue-500 disabled:opacity-60" onClick={async () => {
+                setRestoring(baby.id);
                 try { await importBabyById(baby.id!, 'sync'); }
                 catch { alert('无法重新显示，请检查权限或稍后再试。'); }
-              }}>重新显示「{baby.name}」</button>
+                finally { setRestoring(undefined); }
+              }}>{restoring === baby.id ? '正在恢复' : '重新显示'}「{baby.name}」</button>
             ))}
           </div>
         </details>

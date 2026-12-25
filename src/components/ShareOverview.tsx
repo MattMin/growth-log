@@ -35,10 +35,12 @@ function preserveOverviewEffects(clone: Document, body: HTMLElement) {
   for (const card of cards) card.style.filter = 'url(#overview-image-colors)';
 }
 
-export default function ShareOverview({ overviewRef }: {
+export default function ShareOverview({ overviewRef, disabled }: {
   overviewRef: RefObject<HTMLDivElement | null>;
+  disabled: boolean;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [image, setImage] = useState<{ file: File; preview: string }>();
@@ -52,7 +54,9 @@ export default function ShareOverview({ overviewRef }: {
     const overview = overviewRef.current;
     const main = overview?.closest('main');
     if (!overview || !main || capturing) return;
+    setOpen(true);
     setCapturing(true);
+    setImage(undefined);
     setError('');
     try {
       const { default: renderCanvas } = await import('html2canvas-pro');
@@ -104,16 +108,18 @@ export default function ShareOverview({ overviewRef }: {
   };
 
   const close = () => {
+    setOpen(false);
     setImage(undefined);
     setError('');
   };
 
   return (
     <>
-      <Button ref={buttonRef} isIconOnly variant="ghost" aria-busy={capturing}
+      <Button ref={buttonRef} isIconOnly variant="ghost" aria-busy={capturing} isDisabled={disabled || capturing}
         aria-label={capturing ? '正在生成概览图片' : '分享成长概览'} onPress={capture}><Share /></Button>
-      {(image || error) && (
-        <Panel title="分享成长概览" busy={sharing} onClose={close}>
+      {open && (
+        <Panel title="分享成长概览" busy={capturing || sharing} onClose={close}>
+          {capturing && <p role="status">正在生成概览图片…</p>}
           {image && (
             <>
               {/* The preview is a locally generated PNG. */}
@@ -131,6 +137,7 @@ export default function ShareOverview({ overviewRef }: {
             </>
           )}
           {error && <p role="alert" className="red">{error}</p>}
+          {error && !image && <Button variant="secondary" onPress={capture}>重新生成</Button>}
         </Panel>
       )}
     </>
