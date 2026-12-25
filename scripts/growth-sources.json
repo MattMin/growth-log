@@ -90,5 +90,41 @@
   "daily-head-boys.xlsx": {
     "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/head-circumference-for-age/expanded-tables/hcfa-boys-percentiles-expanded-tables.xlsx?sfvrsn=c266c88f_7",
     "sha256": "3e4d401a557841a93d56d552889d2778e4ad4e42585c8d768f5514aaf65979ff"
+  },
+  "bmi-length-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/body-mass-index-for-age/tab_bmi_girls_p_0_2.xlsx",
+    "sha256": "7cd458587f806ea8e387539d58589cdf89e37f3066cc4fbe541c94257b4effc8"
+  },
+  "bmi-stature-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/body-mass-index-for-age/tab_bmi_girls_p_2_5.xlsx",
+    "sha256": "68785014c2aa8aafa5649fa8c90ff61becb6ef9fef6cd97af5e2e6ae075ecf78"
+  },
+  "daily-bmi-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/body-mass-index-for-age/expanded-tables/bfa-girls-percentiles-expanded-tables.xlsx",
+    "sha256": "b89cfc51dd733f48e63d56d9f66016ccfed7156774b23c745f0f25e909c75e47"
+  },
+  "older-bmi-girls.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/growth-reference-5-19-years/bmi-for-age-%285-19-years%29/bmi-girls-perc-who2007-exp.xlsx",
+    "sha256": "b45ad98d39f2a2723152ad3d80bf7c4735264513574dea6340209b07172e0b27"
+  },
+  "bmi-length-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/body-mass-index-for-age/tab_bmi_boys_p_0_2.xlsx",
+    "sha256": "ec91b554c44823dde928ab54a2b835897fbfc86f7763f7177f2a1a0cc7f22abc"
+  },
+  "bmi-stature-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/body-mass-index-for-age/tab_bmi_boys_p_2_5.xlsx",
+    "sha256": "86f25fa6e722b4b592ccfd63ad122e0bb57e35e24bb5c3c82f999ae4f1735f21"
+  },
+  "daily-bmi-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/child-growth-standards/indicators/body-mass-index-for-age/expanded-tables/bfa-boys-percentiles-expanded-tables.xlsx",
+    "sha256": "b4b0fdf7d8613e6035a91910e5f554a28276d415ab066c8d49da1521a5cb38a3"
+  },
+  "older-bmi-boys.xlsx": {
+    "url": "https://cdn.who.int/media/docs/default-source/child-growth/growth-reference-5-19-years/bmi-for-age-%285-19-years%29/bmi-boys-perc-who2007-exp.xlsx",
+    "sha256": "e5dc43f1e6b245f83dfa5e19d1a2023e15bee757004269e9d0bc17fbc512d533"
+  },
+  "bmi-extended.csv": {
+    "url": "https://www.cdc.gov/growthcharts/data/extended-bmi/bmi-age-2022.csv",
+    "sha256": "7f416a213157a5209bb6cbfd1b19292510248f3f31fe43c9ff63f6d8e39f7890"
   }
 }

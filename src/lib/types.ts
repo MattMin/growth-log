@@ -25,6 +25,7 @@ export interface GrowthRecord extends Versioned {
 }
 
 export type MeasureType = 'weight' | 'height' | 'headCircumference';
+export type GrowthMetric = MeasureType | 'bmi';
 
 export type GrowthStandard = 'WHO' | 'CDC';
 
@@ -49,6 +50,10 @@ export interface GrowthStandardData {
     girls: PercentileData;
   };
   headCircumference: {
+    boys: PercentileData;
+    girls: PercentileData;
+  };
+  bmi: {
     boys: PercentileData;
     girls: PercentileData;
   };

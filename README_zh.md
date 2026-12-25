@@ -8,6 +8,7 @@
 
 - **宝宝管理** — 添加多个宝宝，记录姓名、出生日期、性别，支持早产儿矫正月龄，支持自定义头像
 - **成长数据记录** — 记录体重 (kg)、身高 (cm)、头围 (cm)，支持编辑和删除
+- **BMI** — 由同一条记录的身高和体重计算，在概览、曲线和历史记录中展示，支持历史记录和 CSV 导入的数据。
 - **生长曲线图** — 基于 Chart.js，叠加 WHO / CDC 百分位参考线 (P1–P99)，图表右侧直接标注 P3/P50/P97 数值，X 轴自动适配数据范围
 - **生长标准** — WHO（体重 0–10 岁，身长/身高 0–18 岁，头围 0–5 岁）和 CDC（体重、身长/身高 0–18 岁，头围 0–3 岁）
 - **CSV 导入/导出** — 批量导入历史数据或导出备份，格式：`Date, Weight (kg), Height (cm), Head Circumference (cm)`
@@ -29,6 +30,7 @@
 - 图表和列表将出生日至测量日的实际天数除以 30.4375，按实际月龄计算。首页按日历显示年龄，早产儿另显示从预产日起算的校正年龄。
 - WHO 前 60 个月使用逐日及整月 LMS 参数，此后使用月表。CDC 保留半月节点，体重和身高在 24 月龄切换到儿童表。两套标准均假定 24 月龄前测量卧位身长，之后测量站立身高。历史记录未存储测量姿势。
 - 节点间线性插值 L、M、S，再计算标准正态百分位。超出参考年龄或数据无效时显示「—」。低于 P1 或高于 P99 仅标记范围。
+- BMI 的参考范围为 WHO 出生至 18 岁、CDC 2 至 18 岁，2 岁和 18 岁的边界以生日为准。2 岁前选择 CDC 时，聚焦测量区间只显示个人曲线。CDC 高于 P95 时采用 2022 扩展算法。BMI 与百分位在展示时计算，无需数据库迁移。[WHO 儿童 BMI 标准](https://www.who.int/toolkits/child-growth-standards/standards/body-mass-index-for-age-bmi-for-age) · [WHO 5–19 岁 BMI 参考](https://www.who.int/tools/growth-reference-data-for-5to19-years/indicators/bmi-for-age/) · [CDC 扩展数据与算法](https://www.cdc.gov/growthcharts/extended-bmi-data-files.htm)
 - 使用 Node.js 22.12+ 运行 `npm test` 进行离线测试。使用 Python 3.9+ 和 openpyxl 运行 `python3 scripts/generate-growth.py --check` 下载原表、校验摘要及官方百分位列，并对照仓库内的 JSON。去掉 `--check` 可重新生成。已有按清单命名的源文件时可加 `--cache 目录` 离线验证。
 
 ## 技术栈

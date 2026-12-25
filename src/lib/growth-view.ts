@@ -1,18 +1,29 @@
-import type { GrowthRecord, MeasureType } from './types';
+import type { GrowthMetric, GrowthRecord } from './types';
 
-export const measures: readonly MeasureType[] = ['height', 'weight', 'headCircumference'];
+export const measures: readonly GrowthMetric[] = ['height', 'weight', 'headCircumference', 'bmi'];
 
 export function asMeasure(value: string | null) {
   return measures.find(type => type === value);
 }
 
 // Partial measurements and same-day entries are independent records.
-export function measurementRows(records: GrowthRecord[], type?: MeasureType, ascending = false) {
-  return records.filter(row => !type || row[type] != null)
+export function measurementValue(row: GrowthRecord | undefined, type: GrowthMetric) {
+  if (!row) return undefined;
+  if (type !== 'bmi') return row[type];
+  const { height, weight } = row;
+  if (height == null || weight == null || !Number.isFinite(height) || !Number.isFinite(weight)
+    || height <= 0 || weight <= 0) return undefined;
+  const bmi = weight / (height / 100) ** 2;
+  return Number.isFinite(bmi) && bmi > 0 ? bmi : undefined;
+}
+
+export function measurementRows(records: GrowthRecord[], type?: GrowthMetric, ascending = false) {
+  return records.filter(row => !type || measurementValue(row, type) != null)
     .sort((a, b) => ascending ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
 }
 
-export function displayNumber(value?: number) {
+export function displayNumber(value?: number, type?: GrowthMetric) {
   if (value == null) return '—';
+  if (type === 'bmi') return value.toFixed(1);
   return Number.isInteger(value) ? value.toFixed(1) : String(value);
 }

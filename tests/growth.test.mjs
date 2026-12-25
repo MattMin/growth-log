@@ -1,7 +1,7 @@
 import { calendarAge, localDate } from '../src/lib/calendar-age.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateAgeInMonths as age, calculatePercentile as percentile,
+import { calculateAgeInMonths as age, calculateMeasurementAge, calculatePercentile as percentile,
   getStandardData, getPercentileData, formatPercentile } from '../src/lib/growth-standards.ts';
 
 function near(actual, expected, tolerance = 1e-8) {
@@ -122,3 +122,60 @@ test('reference curves match the published columns used in the audit', () => {
   near(cdc.weight.girls.P99.at(-1), 106.0, 0.05);
   near(cdc.height.girls.P50.at(-1), 163.12397695);
 });
+
+test('BMI switches on the second birthday and keeps the eighteenth birthday in range', () => {
+  for (const [birth, before, second, after] of [
+    ['2021-01-01', '2022-12-31', '2023-01-01', '2023-01-02'],
+    ['2024-02-29', '2026-02-27', '2026-02-28', '2026-03-01'],
+    ['2023-05-01', '2025-04-30', '2025-05-01', '2025-05-02'],
+  ]) {
+    const ageOf = date => calculateMeasurementAge(birth, date, 'bmi');
+    assert.equal(percentile(16, ageOf(before), 'bmi', 'male', 'CDC'), null);
+    assert.equal(ageOf(second), 24);
+    near(percentile(16.57502768, ageOf(second), 'bmi', 'male', 'CDC'), 50);
+    assert.ok(ageOf(after) > 24);
+  }
+  assert.equal(calculateMeasurementAge('2008-02-29', '2026-02-28', 'bmi'), 216);
+  assert.equal(percentile(20, 216.01, 'bmi', 'male', 'CDC'), null);
+  assert.equal(percentile(20, 216.01, 'bmi', 'female', 'WHO'), null);
+});
+
+test('WHO BMI uses sex-specific medians and the posture and age transitions', () => {
+  near(percentile(13.4069, 0, 'bmi', 'male'), 50);
+  near(percentile(13.3363, 0, 'bmi', 'female'), 50);
+  near(percentile(15.7356, 730 / 30.4375, 'bmi', 'male'), 50);
+  near(percentile(16.0189, 24, 'bmi', 'male'), 50);
+  near(percentile(15.6881, 24, 'bmi', 'female'), 50);
+  near(percentile(15.2747, 60, 'bmi', 'female'), 50);
+  near(percentile(15.2441, 61, 'bmi', 'female'), 50);
+  near(percentile(18.845, 61, 'bmi', 'male'), 99, 0.001);
+});
+
+test('CDC BMI agrees with the official examples below and above P95', () => {
+  near(percentile(21.2, 114.5, 'bmi', 'female', 'CDC'), 92.2, 0.05);
+  near(percentile(22.6, 50.5, 'bmi', 'male', 'CDC'), 99.77, 0.01);
+  near(percentile(17.8219, 50.5, 'bmi', 'male', 'CDC'), 95, 0.001);
+  assert.ok(percentile(17.821, 50.5, 'bmi', 'male', 'CDC') < 95);
+  assert.ok(percentile(17.823, 50.5, 'bmi', 'male', 'CDC') > 95);
+  near(getStandardData('CDC').bmi.boys.P99[0], 21.1009, 0.0001);
+});
+
+for (const standard of ['WHO', 'CDC']) {
+  for (const gender of ['male', 'female']) {
+    test(`${standard} ${gender} BMI chart matches reported percentiles at observation ages`, () => {
+      const observations = [12.125, 23.75, 24, 27.75, 60.25, 217];
+      const data = getPercentileData(standard, 'bmi', gender, observations);
+      assert.equal(data.months[0], standard === 'CDC' ? 24 : 0);
+      assert.equal(data.months.at(-1), 216);
+      assert.equal(data.months.includes(12.125), standard === 'WHO');
+      assert.equal(data.months.includes(217), false);
+      for (const month of [24, 27.75, 60.25, 216]) {
+        const i = data.months.lastIndexOf(month);
+        assert.ok(i >= 0);
+        for (const p of [1, 3, 15, 50, 85, 97, 99]) {
+          near(percentile(data['P' + p][i], month, 'bmi', gender, standard), p);
+        }
+      }
+    });
+  }
+}

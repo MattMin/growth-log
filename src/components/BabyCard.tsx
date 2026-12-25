@@ -16,6 +16,12 @@ interface BabyCardProps {
   loadAvatar?: (babyId: string) => Promise<string | undefined>;
 }
 
+const metrics = [
+  { type: 'height', label: '身高', Icon: Ruler },
+  { type: 'weight', label: '体重', Icon: Weight },
+  { type: 'headCircumference', label: '头围', Icon: Head },
+] as const;
+
 export default function BabyCard({ baby, onEdit, onDelete, onManage, loadAvatar }: BabyCardProps) {
   const today = localDate();
   const age = calendarAge(baby.birthDate, today);
@@ -27,6 +33,7 @@ export default function BabyCard({ baby, onEdit, onDelete, onManage, loadAvatar 
   const babyKey = baby.id || baby.recordName || '';
   const [offsetX, setOffsetX] = useState(0);
   const [swiped, setSwiped] = useState(false);
+  const [pressedMetric, setPressedMetric] = useState<string | null>(null);
   const startXRef = useRef(0);
   const startYRef = useRef(0);
   const currentXRef = useRef(0);
@@ -158,10 +165,14 @@ export default function BabyCard({ baby, onEdit, onDelete, onManage, loadAvatar 
               else { setOffsetX(-ACTION_WIDTH); setSwiped(true); }
             }}><Ellipsis /></Button>
         </div>
-        <div className="metrics">
-          <Link prefetch={false} href={href + '?measure=height'}><Ruler />身高</Link>
-          <Link prefetch={false} href={href + '?measure=weight'}><Weight />体重</Link>
-          <Link prefetch={false} href={href + '?measure=headCircumference'}><Head />头围</Link>
+        <div className="metrics" onPointerUp={() => setPressedMetric(null)} onPointerCancel={() => setPressedMetric(null)}>
+          {metrics.map(({ type, label, Icon }) => (
+            <Link key={type} prefetch={false} href={href + '?measure=' + type}
+              data-pressed={pressedMetric === type || undefined}
+              onPointerDown={event => { if (event.pointerType !== 'mouse') setPressedMetric(type); }}>
+              <Icon />{label}
+            </Link>
+          ))}
         </div>
         {baby.role && (
           <div className="between foot">

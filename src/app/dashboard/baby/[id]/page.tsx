@@ -3,16 +3,16 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useData } from '@/contexts/DataContext';
-import { GrowthRecord, MeasureType } from '@/lib/types';
+import type { GrowthMetric, GrowthRecord, GrowthStandard } from '@/lib/types';
 import { Button, Chip, Spinner } from '@heroui/react';
-import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, ChevronLeft, ChevronUp, Download, Expand, Plus, Settings, Shrink, Upload } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, ChevronLeft, ChevronUp, Download, Plus, Settings, Upload } from 'lucide-react';
 import { Options, Panel, Portrait } from '@/components/GameUI';
 import GrowthOverview from '@/components/GrowthOverview';
 import ShareOverview from '@/components/ShareOverview';
 import ThemeToggle from '@/components/ThemeToggle';
 import { calendarAge, localDate } from '@/lib/calendar-age';
-import { asMeasure, displayNumber, measurementRows, measures } from '@/lib/growth-view';
-import { calculateAgeInMonths, calculatePercentile, formatPercentile, getMeasureTypeLabel, getMeasureTypeUnit, AVAILABLE_STANDARDS } from '@/lib/growth-standards';
+import { asMeasure, displayNumber, measurementRows, measurementValue, measures } from '@/lib/growth-view';
+import { calculateMeasurementAge, calculatePercentile, formatPercentile, getMeasureTypeLabel, getMeasureTypeUnit, AVAILABLE_STANDARDS } from '@/lib/growth-standards';
 import GrowthRecordList from '@/components/GrowthRecordList';
 import GrowthRecordForm from '@/components/GrowthRecordForm';
 import GrowthChart from '@/components/GrowthChart';
@@ -21,7 +21,7 @@ import { csvHeaders, duplicateDays } from '@/lib/measurements';
 import CsvImport from '@/components/CsvImport';
 
 type ViewMode = 'overview' | 'list' | 'chart';
-const RECENT_RECORD_LIMIT = 8;
+const RECENT_RECORD_LIMIT = 4;
 
 export default function BabyDetailPage() {
   const params = useParams();
@@ -44,8 +44,8 @@ export default function BabyDetailPage() {
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [editingRecord, setEditingRecord] = useState<GrowthRecord | null>(null);
   const [showCsvImport, setShowCsvImport] = useState(false);
-  const [standard, setStandard] = useState('WHO');
-  const [chartType, setChartType] = useState<MeasureType>(shortcut ?? 'weight');
+  const [standard, setStandard] = useState<GrowthStandard>('WHO');
+  const [chartType, setChartType] = useState<GrowthMetric>(shortcut ?? 'weight');
   const [showSettings, setShowSettings] = useState(false);
   const overviewRef = useRef<HTMLDivElement>(null);
   const recordsSectionRef = useRef<HTMLElement>(null);
@@ -155,10 +155,10 @@ export default function BabyDetailPage() {
   const showAllChartRecords = canExpandRecords && recordsExpanded;
   const latest = rows[0];
   const sex = baby.gender === 'male' ? '男孩' : '女孩';
-  const percentile = (row: GrowthRecord, type: MeasureType) => {
-    const value = row[type];
+  const percentile = (row: GrowthRecord, type: GrowthMetric) => {
+    const value = measurementValue(row, type);
     if (value == null) return '—';
-    return formatPercentile(calculatePercentile(value, calculateAgeInMonths(baby.birthDate, row.date), type, baby.gender, standard));
+    return formatPercentile(calculatePercentile(value, calculateMeasurementAge(baby.birthDate, row.date, type), type, baby.gender, standard));
   };
   const standards = <Options label="生长标准" items={AVAILABLE_STANDARDS} value={standard} onChange={setStandard} />;
   const csv = (
@@ -172,7 +172,7 @@ export default function BabyDetailPage() {
     setViewMode(view);
     window.scrollTo(0, 0);
   };
-  const changeMeasure = (type: MeasureType) => {
+  const changeMeasure = (type: GrowthMetric) => {
     setRecordsExpanded(false);
     setChartType(type);
   };
@@ -193,8 +193,8 @@ export default function BabyDetailPage() {
   };
   const listRecords = () => {
     // A baby may have only one measurement type, e.g. after a partial CSV import.
-    if (!records.some(row => row[chartType] != null)) {
-      const available = measures.find(type => records.some(row => row[type] != null));
+    if (!records.some(row => measurementValue(row, chartType) != null)) {
+      const available = measures.find(type => records.some(row => measurementValue(row, type) != null));
       if (available) setChartType(available);
     }
     navigate('list');
@@ -246,20 +246,14 @@ export default function BabyDetailPage() {
                   <div>
                     <small>最新{getMeasureTypeLabel(chartType)}{latest && ' · ' + latest.date}</small>
                     <div className="value">
-                      {displayNumber(latest?.[chartType])}<span>{getMeasureTypeUnit(chartType)}</span>
+                      {displayNumber(measurementValue(latest, chartType), chartType)}<span>{getMeasureTypeUnit(chartType)}</span>
                       {latest && <Chip>{percentile(latest, chartType)}</Chip>}
                     </div>
                   </div>
                   <div className="std">{standards}</div>
                 </div>
-                <div className="between legend">
-                  <small><i />{baby.name}<i className="dash" />P50<i className="band" />P1–P99</small>
-                  <Button variant="ghost" isIconOnly aria-label={full ? '聚焦测量区间' : '完整参考范围'} onPress={() => setFull(!full)}>
-                    {full ? <Shrink /> : <Expand />}
-                  </Button>
-                </div>
                 <GrowthChart records={records} birthDate={baby.birthDate} gender={baby.gender} standard={standard}
-                  measureType={chartType} babyName={baby.name} full={full} />
+                  measureType={chartType} babyName={baby.name} full={full} onToggleRange={() => setFull(value => !value)} />
               </section>
             ) : (
               <section className="between">
@@ -279,7 +273,9 @@ export default function BabyDetailPage() {
                     </Button>
                   )}
                 </div>
-              ) : <div className="between my-3"><small>{standard} · {sex}百分位</small>{csv}</div>}
+              ) : <div className="between my-3"><small>
+                {standard} · {sex}百分位{chartType === 'bmi' && standard === 'CDC' && '（2 岁起）'}
+              </small>{csv}</div>}
               <div id="growth-records">
                 <GrowthRecordList rows={chart && !showAllChartRecords ? rows.slice(0, RECENT_RECORD_LIMIT) : rows}
                   type={chartType} percentile={percentile} onEdit={edit} />

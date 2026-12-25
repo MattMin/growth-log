@@ -37,25 +37,31 @@ zs = {f'P{p}': NormalDist().inv_cdf(p / 100) for p in (1, 3, 15, 50, 85, 97, 99)
 checks = 0
 
 
+def lms_value(lms, z):
+    lmbda, median, sigma = lms
+    ratio = (1 + lmbda * sigma * z) ** (1 / lmbda) if lmbda else math.exp(sigma * z)
+    return median * ratio
+
+
 def validate(row, name, tolerance):
     global checks
-    lmbda, median, sigma = (float(row[k]) for k in 'LMS')
+    lms = [float(row[k]) for k in 'LMS']
     for key, z in zs.items():
         if key not in row:
             continue
-        ratio = (1 + lmbda * sigma * z) ** (1 / lmbda) if lmbda else math.exp(sigma * z)
-        if abs(median * ratio - float(row[key])) > tolerance:
-            raise ValueError(f'{name} {key} mismatch at median {median}')
+        if abs(lms_value(lms, z) - float(row[key])) > tolerance:
+            raise ValueError(f'{name} {key} mismatch at median {lms[1]}')
         checks += 1
-    return [lmbda, median, sigma]
+    return lms
 
 
-def who(name, first, last):
+def who(name, first, last, tolerance=None):
     book = openpyxl.load_workbook(io.BytesIO(source(name + '.xlsx')), read_only=True, data_only=True)
     rows = book.active.values
     headers = next(rows)
-    values = {r[0]: validate(dict(zip(headers, r)), name, 0.051 if first < 61 and last <= 60 else 0.001)
-              for r in rows}
+    if tolerance is None:
+        tolerance = 0.051 if first < 61 and last <= 60 else 0.001
+    values = {r[0]: validate(dict(zip(headers, r)), name, tolerance) for r in rows}
     book.close()
     if list(values) != list(range(first, last + 1)):
         raise ValueError(f'Unexpected ages in {name}')
@@ -71,6 +77,34 @@ def cdc(name):
         sex = {'1': 'boys', '2': 'girls'}[row['Sex']]
         result[sex][float(row['Agemos'])] = validate(row, name, 0.0001)
     return result
+
+
+def cdc_bmi():
+    global checks
+    name = 'bmi-extended.csv'
+    rows = csv.DictReader(io.StringIO(source(name).decode('utf-8-sig')))
+    result = {'boys': {}, 'girls': {}}
+    normal = NormalDist()
+    for row in rows:
+        sex = {'1': 'boys', '2': 'girls'}[row['sex']]
+        age = float(row['agemos'])
+        lms_columns = {key: row[key] for key in ('L', 'M', 'S', 'P3', 'P50', 'P85')}
+        lms = validate(lms_columns, name, 0.0001)
+        p95 = lms_value(lms, normal.inv_cdf(0.95))
+        sigma = float(row['sigma'])
+        for p in (95, 98, 99, 99.9, 99.99):
+            key = f'P{p:g}'.replace('.', '_')
+            expected = p95 + sigma * normal.inv_cdf((p - 90) / 10)
+            if abs(expected - float(row[key])) > 0.0002:
+                raise ValueError(f'{name} {key} mismatch at age {age}')
+            checks += 1
+        result[sex][age] = lms
+    for sex, points in result.items():
+        if list(points) != [24, *(age + 0.5 for age in range(24, 240)), 240, 240.5]:
+            raise ValueError(f'Unexpected CDC BMI ages for {sex}')
+        points[216] = [(a + b) / 2 for a, b in zip(points[215.5], points[216.5])]
+    return {sex: [[age, *points[age]] for age in sorted(points) if age <= 216]
+            for sex, points in result.items()}
 
 
 tables = {'WHO': {}, 'CDC': {}}
@@ -105,6 +139,22 @@ for metric, short in [('weight', 'weight'), ('height', 'height'), ('headCircumfe
                 series = tables[key][metric][sex]
                 index = next(i for i, row in enumerate(series) if row[0] == 24)
                 series.insert(index, [24, *params])
+
+tables['CDC']['bmi'] = cdc_bmi()
+tables['WHO']['bmi'] = {}
+for sex in ('boys', 'girls'):
+    daily = who(f'daily-bmi-{sex}', 0, 1856, 0.001)
+    length = who(f'bmi-length-{sex}', 0, 24)
+    stature = who(f'bmi-stature-{sex}', 24, 60)
+    older = who(f'older-bmi-{sex}', 61, 228)
+    points = {day / 30.4375: params for day, params in daily.items()}
+    points.update(length)
+    points.update(stature)
+    points.update(older)
+    series = [[age, *points[age]] for age in sorted(points) if age <= 216]
+    index = next(i for i, row in enumerate(series) if row[0] == 24)
+    series.insert(index, [24, *length[24]])
+    tables['WHO']['bmi'][sex] = series
 
 content = json.dumps(tables, separators=(',', ':'), allow_nan=False).replace('],[', '],\n[') + '\n'
 if args.check:

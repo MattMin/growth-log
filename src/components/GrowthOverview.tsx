@@ -1,10 +1,10 @@
 'use client';
 
 import { Button, Chip } from '@heroui/react';
-import { Baby as Head, ChevronRight, Plus, Ruler, Star, Weight } from 'lucide-react';
+import { Activity, Baby as Head, ChevronRight, Plus, Ruler, Star, Weight } from 'lucide-react';
 import { getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
-import { displayNumber, measurementRows, measures } from '@/lib/growth-view';
-import type { GrowthRecord, MeasureType } from '@/lib/types';
+import { displayNumber, measurementRows, measurementValue, measures } from '@/lib/growth-view';
+import type { GrowthMetric, GrowthRecord } from '@/lib/types';
 
 function Spark({ rows }: { rows: GrowthRecord[] }) {
   const points = rows.flatMap(row => row.height == null ? [] : [{ time: Date.parse(row.date), height: row.height }])
@@ -29,12 +29,12 @@ function Spark({ rows }: { rows: GrowthRecord[] }) {
   );
 }
 
-const icons = { height: Ruler, weight: Weight, headCircumference: Head };
+const icons = { height: Ruler, weight: Weight, headCircumference: Head, bmi: Activity };
 
 export default function GrowthOverview({ records, percentile, onChart, onEdit, onAdd, onList }: {
   records: GrowthRecord[];
-  percentile: (row: GrowthRecord, type: MeasureType) => string;
-  onChart: (type: MeasureType) => void;
+  percentile: (row: GrowthRecord, type: GrowthMetric) => string;
+  onChart: (type: GrowthMetric) => void;
   onEdit: (row: GrowthRecord) => void;
   onAdd: () => void;
   onList: () => void;
@@ -48,17 +48,19 @@ export default function GrowthOverview({ records, percentile, onChart, onEdit, o
         <div>
           <h2 className="attributes">成长属性</h2>
           <div className="powers">
-            {measures.map((type, i) => {
+            {measures.map(type => {
               const Icon = icons[type];
-              const latest = ordered.find(row => row[type] != null);
-              const number = displayNumber(latest?.[type]);
+              const latest = ordered.find(row => measurementValue(row, type) != null);
+              const number = displayNumber(measurementValue(latest, type), type);
               return (
-                <Button variant="ghost" className={'power p' + i} key={type} onPress={() => onChart(type)}>
+                <Button variant="ghost" className="power" data-metric={type} key={type} onPress={() => onChart(type)}>
                   <span className="caption"><Icon />{getMeasureTypeLabel(type)}</span>
                   <span className={number.length > 4 ? 'num compact' : 'num'}>
-                    {number}<small>{getMeasureTypeUnit(type)}</small>
+                    {number}{latest && <small>{getMeasureTypeUnit(type)}</small>}
                   </span>
-                  <Chip>{latest ? percentile(latest, type) : '—'}</Chip>
+                  {latest
+                    ? <Chip>{percentile(latest, type)}</Chip>
+                    : <span className="empty-measurement">暂无记录</span>}
                   {latest && latest.date !== ordered[0].date && <span className="measured">{latest.date}</span>}
                   {type === 'height' && latest && <Spark rows={ordered} />}
                 </Button>
@@ -75,9 +77,12 @@ export default function GrowthOverview({ records, percentile, onChart, onEdit, o
           {ordered.slice(0, 7).map(row => (
             <button key={row.id || row.recordName} className="row" onClick={() => onEdit(row)}>
               <span>{row.date}</span>
-              <b>{measures.map(type => row[type] != null && (
-                <span key={type}>{getMeasureTypeLabel(type)} {displayNumber(row[type])} {getMeasureTypeUnit(type)}</span>
-              ))}</b>
+              <b>{measures.map(type => {
+                const value = measurementValue(row, type);
+                return value != null && (
+                  <span key={type}>{getMeasureTypeLabel(type)} {displayNumber(value, type)} {getMeasureTypeUnit(type)}</span>
+                );
+              })}</b>
               <ChevronRight />
             </button>
           ))}

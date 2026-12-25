@@ -2,6 +2,8 @@
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { useMemo } from 'react';
+import { Button } from '@heroui/react';
+import { Expand, Shrink } from 'lucide-react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -16,8 +18,9 @@ import {
   type ChartOptions,
 } from 'chart.js';
 import { Line } from 'react-chartjs-2';
-import { GrowthRecord, MeasureType } from '@/lib/types';
-import { getPercentileData, getPercentileLabel, percentileKeys, calculateAgeInMonths, getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
+import type { GrowthMetric, GrowthRecord, GrowthStandard } from '@/lib/types';
+import { calculateMeasurementAge, calculatePercentile, formatPercentile, getPercentileData, getPercentileLabel, percentileKeys, getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
+import { displayNumber, measurementValue } from '@/lib/growth-view';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler);
 
@@ -25,20 +28,21 @@ interface GrowthChartProps {
   records: GrowthRecord[];
   birthDate: string;
   gender: 'male' | 'female';
-  standard: string;
-  measureType: MeasureType;
+  standard: GrowthStandard;
+  measureType: GrowthMetric;
   babyName: string;
   full: boolean;
+  onToggleRange: () => void;
 }
 
-export default function GrowthChart({ records, birthDate, gender, standard, measureType, babyName, full }: GrowthChartProps) {
+export default function GrowthChart({ records, birthDate, gender, standard, measureType, babyName, full, onToggleRange }: GrowthChartProps) {
   const { theme } = useTheme();
   const dark = theme === 'dark';
   const ink = dark ? '#c4dafa' : '#445578';
   const measurement = dark ? '#53e8ce' : '#0062c9';
   const babyPoints = useMemo(() => records.flatMap(record => {
-    const x = calculateAgeInMonths(birthDate, record.date);
-    const y = record[measureType];
+    const x = calculateMeasurementAge(birthDate, record.date, measureType);
+    const y = measurementValue(record, measureType);
     return Number.isFinite(x) && y != null && Number.isFinite(y) && y > 0 ? [{ x, y }] : [];
   }).sort((a, b) => a.x - b.x), [records, birthDate, measureType]);
 
@@ -47,6 +51,11 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
   ), [standard, measureType, gender, babyPoints]);
 
   const months = percentileData.months;
+  const firstMonth = months[0];
+  const lastMonth = months[months.length - 1];
+  const maxDataMonth = babyPoints.length ? babyPoints[babyPoints.length - 1].x : 12;
+  const xAxisMax = full ? Math.max(maxDataMonth, lastMonth) : maxDataMonth + 2;
+  const showReference = full || maxDataMonth >= firstMonth;
 
   // Percentile band colors (light shading)
   const bandColors = [
@@ -71,7 +80,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
   const datasets: ChartData<'line'>['datasets'] = [];
 
   // Add percentile lines
-  percentileKeys.forEach((key, index) => {
+  (showReference ? percentileKeys : []).forEach((key, index) => {
     const style = percentileLineStyles[key];
     datasets.push({
       label: getPercentileLabel(key),
@@ -105,10 +114,6 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
   const chartData: ChartData<'line'> = { datasets };
 
   const unit = getMeasureTypeUnit(measureType);
-
-  // Limit x-axis to latest measurement + 2 months
-  const maxDataMonth = babyPoints.length > 0 ? babyPoints[babyPoints.length - 1].x : 12;
-  const xAxisMax = full ? Math.max(maxDataMonth, months[months.length - 1]) : maxDataMonth + 2;
 
   // Find the x value to use for right-side labels (the visible max)
   const labelsToAnnotate = percentileKeys.map(getPercentileLabel);
@@ -220,7 +225,11 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
         callbacks: {
           label: (ctx) => {
             if (ctx.dataset.order === -1) {
-              return `${babyName}: ${ctx.parsed.y} ${unit} (${(ctx.parsed.x ?? 0).toFixed(1)} 月)`;
+              const { x, y } = ctx.parsed;
+              const label = `${babyName}: ${measureType === 'bmi' ? displayNumber(y ?? undefined, measureType) : y} ${unit} (${(x ?? 0).toFixed(1)} 月)`;
+              if (measureType !== 'bmi' || x == null || y == null) return label;
+              const p = calculatePercentile(y, x, measureType, gender, standard);
+              return p == null ? label : `${label} · ${formatPercentile(p)}`;
             }
             return `${ctx.dataset.label}: ${ctx.parsed.y?.toFixed(2)} ${unit}`;
           },
@@ -231,13 +240,20 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
 
   return (
     <div className="w-full">
+      <div className="between legend">
+        <small><i />{babyName}{showReference && <><i className="dash" />P50<i className="band" />P1–P99</>}</small>
+        <Button variant="ghost" isIconOnly aria-label={full ? '聚焦测量区间' : '完整参考范围'} onPress={onToggleRange}>
+          {full ? <Shrink /> : <Expand />}
+        </Button>
+      </div>
       <div className="plot">
         <Line key={theme} data={chartData} options={options} plugins={[rightLabelPlugin]}
           aria-label={babyName + ' · ' + getMeasureTypeLabel(measureType) + '生长曲线'} />
       </div>
       <small>
-        {standard} 参考范围 0–{months[months.length - 1]} 月龄
-        {measureType === 'height' && ' · 24 月龄前按卧位身长，此后按站立身高'}
+        {standard} 参考范围 {firstMonth}–{lastMonth} 月龄
+        {(measureType === 'height' || (measureType === 'bmi' && standard === 'WHO')) &&
+          ' · 24 月龄前按卧位身长，此后按站立身高'}
       </small>
     </div>
   );

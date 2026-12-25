@@ -1,4 +1,4 @@
-import type { GrowthStandard, GrowthStandardData, MeasureType, PercentileData } from './types';
+import type { GrowthMetric, GrowthStandard, GrowthStandardData, PercentileData } from './types';
 import tables from './growth-lms.json' with { type: 'json' };
 
 export const AVAILABLE_STANDARDS: GrowthStandard[] = ['WHO', 'CDC'];
@@ -21,14 +21,28 @@ export function calculateAgeInMonths(birthDate: string, measureDate: string): nu
   return days >= 0 ? days / 30.4375 : NaN;
 }
 
-function seriesFor(standard: string, type: MeasureType, gender: 'male' | 'female') {
+export function calculateMeasurementAge(birthDate: string, measureDate: string, type: GrowthMetric) {
+  const age = calculateAgeInMonths(birthDate, measureDate);
+  if (type !== 'bmi' || !Number.isFinite(age)) return age;
+
+  // Resolve the two coverage boundaries on the birthday, including leap-day births.
+  const boundary = [24, 216].find(months => Math.abs(age - months) < 1 / 30.4375);
+  if (boundary == null) return age;
+  const birth = new Date(parseDate(birthDate));
+  const year = birth.getUTCFullYear() + boundary / 12;
+  const month = birth.getUTCMonth();
+  const day = Math.min(birth.getUTCDate(), new Date(Date.UTC(year, month + 1, 0)).getUTCDate());
+  return parseDate(measureDate) === Date.UTC(year, month, day) ? boundary : age;
+}
+
+function seriesFor(standard: string, type: GrowthMetric, gender: 'male' | 'female') {
   return tables[standard === 'CDC' ? 'CDC' : 'WHO'][type][gender === 'male' ? 'boys' : 'girls'];
 }
 
 // Upper bound selects standing height at exactly 24 months. Before 24,
 // interpolate only towards the recumbent length endpoint.
 function interpolate(series: number[][], age: number) {
-  if (!Number.isFinite(age) || age < 0 || age > series[series.length - 1][0]) return null;
+  if (!Number.isFinite(age) || age < series[0][0] || age > series[series.length - 1][0]) return null;
   let lo = 0;
   let hi = series.length;
   while (lo < hi) {
@@ -56,14 +70,34 @@ function normalCdf(z: number): number {
   return Math.max(0, Math.min(1, 0.5 + sum * Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI)));
 }
 
+const p95Z = 1.6448536269514722;
+// Inverse normal quantiles of (percentile - 90) / 10, per CDC 2022.
+const extendedQuantiles = { P97: 0.5244005127080409, P99: 1.2815515655446004 };
+
+function lmsValue(l: number, m: number, s: number, z: number) {
+  const sz = s * z;
+  return m * Math.exp(l === 0 ? sz : Math.log1p(l * sz) / l);
+}
+
+function cdcBmiSigma(ageMonths: number, gender: 'male' | 'female') {
+  const years = ageMonths / 12;
+  return gender === 'female'
+    ? 0.8334 + 0.3712 * years - 0.0011 * years ** 2
+    : 0.3728 + 0.5196 * years - 0.0091 * years ** 2;
+}
+
 export function calculatePercentile(
-  value: number, ageMonths: number, measureType: MeasureType,
+  value: number, ageMonths: number, measureType: GrowthMetric,
   gender: 'male' | 'female', standard: string = 'WHO'
 ): number | null {
   if (!Number.isFinite(value) || value <= 0) return null;
   const params = interpolate(seriesFor(standard, measureType, gender), ageMonths);
   if (!params) return null;
   const [, l, m, s] = params;
+  if (standard === 'CDC' && measureType === 'bmi') {
+    const p95 = lmsValue(l, m, s, p95Z);
+    if (value > p95) return 90 + 10 * normalCdf((value - p95) / cdcBmiSigma(ageMonths, gender));
+  }
   const logRatio = Math.log(value / m);
   const z = l === 0 ? logRatio / s : Math.expm1(l * logRatio) / (l * s);
   return 100 * normalCdf(z);
@@ -77,7 +111,7 @@ export function formatPercentile(p: number | null) {
 }
 
 export function getPercentileData(
-  standard: string, type: MeasureType, gender: 'male' | 'female', observations: number[] = []
+  standard: string, type: GrowthMetric, gender: 'male' | 'female', observations: number[] = []
 ): PercentileData {
   const series = seriesFor(standard, type, gender);
   // Include measurement ages so the chart agrees with the list between LMS knots.
@@ -89,10 +123,13 @@ export function getPercentileData(
   const result: PercentileData = {
     months: rows.map(row => row[0]), P1: [], P3: [], P15: [], P50: [], P85: [], P97: [], P99: [],
   };
-  for (const [, l, m, s] of rows) {
+  const extendedBmi = standard === 'CDC' && type === 'bmi';
+  for (const [age, l, m, s] of rows) {
     for (const key of percentileKeys) {
-      const sz = s * quantiles[key];
-      result[key].push(m * Math.exp(l === 0 ? sz : Math.log1p(l * sz) / l));
+      const value = extendedBmi && (key === 'P97' || key === 'P99')
+        ? lmsValue(l, m, s, p95Z) + cdcBmiSigma(age, gender) * extendedQuantiles[key]
+        : lmsValue(l, m, s, quantiles[key]);
+      result[key].push(value);
     }
   }
   return result;
@@ -100,13 +137,13 @@ export function getPercentileData(
 
 // Preserve the original lookup API without building every curve on page load.
 function standardData(standard: GrowthStandard): GrowthStandardData {
-  function bySex(type: MeasureType) {
+  function bySex(type: GrowthMetric) {
     return {
       get boys() { return getPercentileData(standard, type, 'male'); },
       get girls() { return getPercentileData(standard, type, 'female'); },
     };
   }
-  return { weight: bySex('weight'), height: bySex('height'), headCircumference: bySex('headCircumference') };
+  return { weight: bySex('weight'), height: bySex('height'), headCircumference: bySex('headCircumference'), bmi: bySex('bmi') };
 }
 
 export const WHO_DATA = standardData('WHO');
@@ -125,6 +162,7 @@ export function getMeasureTypeLabel(type: string): string {
     weight: '体重',
     height: '身高',
     headCircumference: '头围',
+    bmi: 'BMI',
   };
   return labels[type] || type;
 }
@@ -134,6 +172,7 @@ export function getMeasureTypeUnit(type: string): string {
     weight: 'kg',
     height: 'cm',
     headCircumference: 'cm',
+    bmi: 'kg/m²',
   };
   return units[type] || '';
 }
