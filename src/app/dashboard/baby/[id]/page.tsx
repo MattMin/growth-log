@@ -5,7 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useData } from '@/contexts/DataContext';
 import { GrowthRecord, MeasureType } from '@/lib/types';
 import { Button, Chip, Spinner } from '@heroui/react';
-import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChartSpline, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Download, Expand, House, Plus, Settings, Shrink, Upload } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, ChevronLeft, ChevronRight, Download, Expand, Plus, Settings, Shrink, Upload } from 'lucide-react';
 import { Options, Panel, Portrait } from '@/components/GameUI';
 import GrowthOverview from '@/components/GrowthOverview';
 import ShareOverview from '@/components/ShareOverview';
@@ -166,6 +166,14 @@ export default function BabyDetailPage() {
     setViewMode(view);
     window.scrollTo(0, 0);
   };
+  const returnToOverview = () => {
+    navigate('overview');
+    if (shortcut) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('measure');
+      window.history.replaceState(null, '', url);
+    }
+  };
   const listRecords = () => {
     // A baby may have only one measurement type, e.g. after a partial CSV import.
     if (!records.some(row => row[chartType] != null)) {
@@ -180,7 +188,7 @@ export default function BabyDetailPage() {
   return (
     <div className={viewMode} ref={overview ? overviewRef : undefined}>
       <header className="player">
-        {!overview && <Button isIconOnly variant="ghost" aria-label="返回" onPress={() => router.back()}><ChevronLeft /></Button>}
+        {!overview && <Button isIconOnly variant="ghost" aria-label="返回成长概览" onPress={returnToOverview}><ChevronLeft /></Button>}
         <button className="baby-link" aria-label="我的宝宝" onClick={() => router.push('/dashboard')}>
           <Portrait gender={baby.gender} avatar={baby.avatar ?? (avatar?.id === baby.id ? avatar?.src : undefined)} size={overview ? 58 : 42} />
           <span><b>{baby.name}<ChevronDown size={18} /></b>{calendarAge(baby.birthDate, localDate())}</span>
@@ -256,12 +264,6 @@ export default function BabyDetailPage() {
           </div>
         </>
       )}
-      <nav aria-label="成长记录">
-        {([['overview', House, '概览'], ['chart', ChartSpline, '曲线'], ['list', ClipboardList, '记录']] as const).map(([view, Icon, label]) => (
-          <Button key={view} variant="ghost" className={viewMode === view ? 'on' : ''}
-            aria-current={viewMode === view ? 'page' : undefined} onPress={() => overview && view === 'list' ? listRecords() : navigate(view)}><Icon />{label}</Button>
-        ))}
-      </nav>
       {showSettings && (
         <Panel title="选项" onClose={() => setShowSettings(false)}>
           <div className="between"><div><h2>{baby.name}</h2><small>{sex} · 出生于 {baby.birthDate}</small></div><ThemeToggle /></div>

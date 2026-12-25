@@ -70,7 +70,7 @@ export default function GrowthOverview({ records, percentile, onChart, onEdit, o
         <section className="last">
           <div className="between">
             <h2>最近记录</h2>
-            <Button variant="ghost" onPress={onList}>全部<ChevronRight /></Button>
+            <Button variant="ghost" onPress={onList}>全部记录<ChevronRight /></Button>
           </div>
           {ordered.slice(0, 7).map(row => (
             <button key={row.id || row.recordName} className="row" onClick={() => onEdit(row)}>

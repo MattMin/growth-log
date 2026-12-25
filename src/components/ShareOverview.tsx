@@ -58,12 +58,9 @@ export default function ShareOverview({ overviewRef }: {
       const { default: renderCanvas } = await import('html2canvas-pro');
       await document.fonts.ready;
       if (overviewRef.current !== overview) return;
-      const navigation = overview.querySelector('nav');
       const bounds = main.getBoundingClientRect();
       const width = Math.ceil(bounds.width);
-      const paddingTop = parseFloat(getComputedStyle(main).paddingTop);
-      const visibleHeight = (window.visualViewport?.height ?? window.innerHeight) - (navigation?.offsetHeight ?? 0);
-      const height = Math.ceil(Math.max(visibleHeight, paddingTop + overview.offsetHeight + 16));
+      const height = Math.ceil(bounds.height);
       // The page background is painted by body::before, outside the overview.
       const canvas = await renderCanvas(document.body, {
         x: bounds.left + window.scrollX,
@@ -71,7 +68,7 @@ export default function ShareOverview({ overviewRef }: {
         height,
         scrollY: 0,
         scale: Math.min(window.devicePixelRatio || 1, 2),
-        ignoreElements: node => node === navigation || (node.parentElement === document.body && node !== main),
+        ignoreElements: node => node.parentElement === document.body && node !== main,
         onclone: preserveOverviewEffects,
         logging: false,
       });

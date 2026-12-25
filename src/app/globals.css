@@ -12,7 +12,6 @@ textarea,
 }
 header,
 .between,
-nav,
 .brand,
 .profile,
 .row,
@@ -25,8 +24,7 @@ h2,
   gap: 10px;
 }
 header,
-.between,
-nav {
+.between {
   justify-content: space-between;
 }
 .profile {
@@ -160,10 +158,6 @@ em {
   font-size: 14px;
   color: var(--sub);
   font-style: normal;
-}
-nav svg {
-  width: 22px !important;
-  height: 22px !important;
 }
 .modal__body,
 .field {
@@ -492,41 +486,6 @@ h2,
 h3 {
   font-weight: 850;
 }
-nav {
-  bottom: 0;
-  background: #142859;
-  border: 3px solid #0e1a39;
-  border-bottom: 0;
-  box-shadow: inset 0 3px #456298;
-  padding: 9px 13px calc(10px + env(safe-area-inset-bottom));
-  gap: 7px;
-  max-width: 520px;
-  border-radius: 18px 18px 0 0;
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 100%;
-  z-index: 5;
-}
-nav .button {
-  flex: 1;
-  color: #cae2ff;
-  flex-direction: column;
-  gap: 2px;
-  height: 55px;
-  padding: 0;
-  font-weight: 800;
-  font-size: 13px;
-  border-radius: 11px;
-}
-nav .button.on {
-  background: #ffda3a;
-  color: #172746;
-  box-shadow:
-    inset 0 3px #fff490,
-    inset 0 -4px #e9a023,
-    0 3px #09193d;
-}
 .miniAdd svg {
   width: 26px;
   height: 26px;
@@ -667,7 +626,7 @@ header .button.miniAdd {
 main {
   max-width: 520px;
   padding: max(14px, env(safe-area-inset-top)) 16px
-    calc(94px + env(safe-area-inset-bottom));
+    calc(16px + env(safe-area-inset-bottom));
   --shadow: 0 5px 0 var(--edge);
   margin: auto;
 }
@@ -961,10 +920,6 @@ header {
     min-width: 0;
   }
 
-  nav {
-    justify-content: center;
-    gap: 60px;
-  }
   main:has(.list) {
     max-width: 680px;
   }
@@ -1004,9 +959,6 @@ header {
 @media (max-width: 370px) {
   .stat {
     gap: 6px;
-  }
-  nav {
-    padding-inline: 3%;
   }
   main {
     padding-inline: 10px;
