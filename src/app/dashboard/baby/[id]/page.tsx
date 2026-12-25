@@ -8,6 +8,7 @@ import { Button, Chip, Spinner } from '@heroui/react';
 import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChartSpline, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Download, Expand, House, Plus, Settings, Shrink, Upload } from 'lucide-react';
 import { Options, Panel, Portrait } from '@/components/GameUI';
 import GrowthOverview from '@/components/GrowthOverview';
+import ShareOverview from '@/components/ShareOverview';
 import ThemeToggle from '@/components/ThemeToggle';
 import { calendarAge, localDate } from '@/lib/calendar-age';
 import { asMeasure, displayNumber, measurementRows, measures } from '@/lib/growth-view';
@@ -44,6 +45,7 @@ export default function BabyDetailPage() {
   const [standard, setStandard] = useState('WHO');
   const [chartType, setChartType] = useState<MeasureType>(shortcut ?? 'weight');
   const [showSettings, setShowSettings] = useState(false);
+  const overviewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const id = baby?.id;
@@ -176,7 +178,7 @@ export default function BabyDetailPage() {
   const edit = (row: GrowthRecord) => { setEditingRecord(row); setShowRecordForm(true); };
 
   return (
-    <div className={viewMode}>
+    <div className={viewMode} ref={overview ? overviewRef : undefined}>
       <header className="player">
         {!overview && <Button isIconOnly variant="ghost" aria-label="返回" onPress={() => router.back()}><ChevronLeft /></Button>}
         <button className="baby-link" aria-label="我的宝宝" onClick={() => router.push('/dashboard')}>
@@ -184,6 +186,7 @@ export default function BabyDetailPage() {
           <span><b>{baby.name}<ChevronDown size={18} /></b>{calendarAge(baby.birthDate, localDate())}</span>
         </button>
         {!overview && <Button className="miniAdd" isIconOnly aria-label="新增记录" onPress={add}><Plus /></Button>}
+        {overview && <ShareOverview overviewRef={overviewRef} />}
         <Button isIconOnly variant="ghost" aria-label="选项" onPress={() => setShowSettings(true)}><Settings /></Button>
       </header>
       {duplicates.length > 0 && (

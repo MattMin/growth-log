@@ -4,6 +4,12 @@
 button {
   cursor: pointer;
 }
+input,
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
 header,
 .between,
 nav,
@@ -686,6 +692,8 @@ body {
   min-height: 100dvh;
   background: #17358a;
   isolation: isolate;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .panel,
 .baby-card {
@@ -889,8 +897,21 @@ header {
   background: var(--soft);
   min-width: 0;
 }
+.modal__body fieldset {
+  min-inline-size: 0;
+}
+.input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  display: block;
+  max-inline-size: 100%;
+}
+.input[type="date"]::-webkit-date-and-time-value {
+  text-align: start;
+}
 .modal__dialog {
-  overflow: auto;
+  overflow-x: hidden;
   max-width: 450px;
   max-height: 92dvh;
   color: var(--ink);
@@ -899,6 +920,12 @@ header {
   border-radius: 18px;
   padding: 0;
   overflow-y: auto;
+  overscroll-behavior-x: none;
+}
+.overview-preview {
+  display: block;
+  max-height: 55dvh;
+  object-fit: contain;
 }
 .modal__body {
   overflow: visible;
