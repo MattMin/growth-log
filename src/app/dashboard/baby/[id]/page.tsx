@@ -1,10 +1,17 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useData } from '@/contexts/DataContext';
 import { GrowthRecord, MeasureType } from '@/lib/types';
-import { AVAILABLE_STANDARDS } from '@/lib/growth-standards';
+import { Button, Chip, Spinner } from '@heroui/react';
+import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChartSpline, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Download, Expand, House, Plus, Settings, Shrink, Upload } from 'lucide-react';
+import { Options, Panel, Portrait } from '@/components/GameUI';
+import GrowthOverview from '@/components/GrowthOverview';
+import ThemeToggle from '@/components/ThemeToggle';
+import { calendarAge, localDate } from '@/lib/calendar-age';
+import { asMeasure, displayNumber, measurementRows, measures } from '@/lib/growth-view';
+import { calculateAgeInMonths, calculatePercentile, formatPercentile, getMeasureTypeLabel, getMeasureTypeUnit, AVAILABLE_STANDARDS } from '@/lib/growth-standards';
 import GrowthRecordList from '@/components/GrowthRecordList';
 import GrowthRecordForm from '@/components/GrowthRecordForm';
 import GrowthChart from '@/components/GrowthChart';
@@ -12,25 +19,39 @@ import { SyncError } from '@/lib/growth-sync';
 import { csvHeaders, duplicateDays } from '@/lib/measurements';
 import CsvImport from '@/components/CsvImport';
 
-type ViewMode = 'list' | 'chart';
+type ViewMode = 'overview' | 'list' | 'chart';
 
 export default function BabyDetailPage() {
   const params = useParams();
   const router = useRouter();
   const babyId = params.id as string;
-  const { babies, refreshBabies, isSupabase, loading: initializing, cloudError, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
+  const { babies, getBabyAvatar, refreshBabies, isSupabase, loading: initializing, cloudError, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
 
   const baby = babies.find(b => (b.id || b.recordName) === babyId);
   const [failed, setFailed] = useState(false);
   const [records, setRecords] = useState<GrowthRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<ViewMode>('chart');
+  const shortcut = asMeasure(useSearchParams().get('measure'));
+  const [viewMode, setViewMode] = useState<ViewMode>(shortcut ? 'chart' : 'overview');
+  const [ascending, setAscending] = useState(false);
+  const [full, setFull] = useState(false);
+  const [avatar, setAvatar] = useState<{ id: string; src?: string }>();
+  const [deleting, setDeleting] = useState<GrowthRecord | null>(null);
+  const [busy, setBusy] = useState(false);
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [editingRecord, setEditingRecord] = useState<GrowthRecord | null>(null);
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [standard, setStandard] = useState('WHO');
-  const [chartType, setChartType] = useState<MeasureType>('weight');
+  const [chartType, setChartType] = useState<MeasureType>(shortcut ?? 'weight');
   const [showSettings, setShowSettings] = useState(false);
+
+  useEffect(() => {
+    const id = baby?.id;
+    if (!id || !isSupabase) return;
+    let active = true;
+    getBabyAvatar(id).then(src => { if (active) setAvatar({ id, src }); });
+    return () => { active = false; };
+  }, [baby, getBabyAvatar, isSupabase]);
 
   const request = useRef(0);
   const loadRecords = useCallback(async () => {
@@ -79,12 +100,18 @@ export default function BabyDetailPage() {
   };
 
   const handleDeleteRecord = async (record: GrowthRecord) => {
-    if (!confirm(`确定删除 ${record.date} 的整条记录（包括所有测量值）吗？`)) return;
+    if (busy) return;
+    setBusy(true);
     try {
       await removeGrowthRecord(record);
+      setShowRecordForm(false);
+      setEditingRecord(null);
     } catch (error) {
       alert(error instanceof SyncError ? error.message : '删除失败，请检查网络和编辑权限。');
       return;
+    } finally {
+      setBusy(false);
+      setDeleting(null);
     }
     await loadRecords().catch(() => setFailed(true));
   };
@@ -111,47 +138,56 @@ export default function BabyDetailPage() {
   };
 
   if (failed || cloudError) return (
-    <button className="text-blue-500" onClick={() => window.location.reload()}>数据加载失败，点击重试</button>
+    <Button onPress={() => window.location.reload()}>数据加载失败，点击重试</Button>
   );
-
-  if (loading || !baby) {
-    return (
-      <div className="flex-1 flex items-center justify-center py-20">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-      </div>
-    );
-  }
+  if (loading || !baby) return <div className="loading"><Spinner aria-label="加载中" /></div>;
 
   const duplicates = duplicateDays(records);
-  const measureTypes: MeasureType[] = ['weight', 'height', 'headCircumference'];
-  const measureLabels: Record<MeasureType, string> = {
-    weight: '体重',
-    height: '身高',
-    headCircumference: '头围',
+  const chart = viewMode === 'chart';
+  const overview = viewMode === 'overview';
+  const rows = overview ? [] : measurementRows(records, chartType, !chart && ascending);
+  const latest = rows[0];
+  const sex = baby.gender === 'male' ? '男孩' : '女孩';
+  const percentile = (row: GrowthRecord, type: MeasureType) => {
+    const value = row[type];
+    if (value == null) return '—';
+    return formatPercentile(calculatePercentile(value, calculateAgeInMonths(baby.birthDate, row.date), type, baby.gender, standard));
   };
+  const standards = <Options label="生长标准" items={AVAILABLE_STANDARDS} value={standard} onChange={setStandard} />;
+  const csv = (
+    <div className="csv">
+      <Button variant="ghost" onPress={() => { setShowSettings(false); setShowCsvImport(true); }}><Upload />导入</Button>
+      <Button variant="ghost" onPress={handleCsvExport} isDisabled={!records.length}><Download />导出</Button>
+    </div>
+  );
+  const navigate = (view: ViewMode) => {
+    setViewMode(view);
+    window.scrollTo(0, 0);
+  };
+  const listRecords = () => {
+    // A baby may have only one measurement type, e.g. after a partial CSV import.
+    if (!records.some(row => row[chartType] != null)) {
+      const available = measures.find(type => records.some(row => row[type] != null));
+      if (available) setChartType(available);
+    }
+    navigate('list');
+  };
+  const add = () => { setEditingRecord(null); setShowRecordForm(true); };
+  const edit = (row: GrowthRecord) => { setEditingRecord(row); setShowRecordForm(true); };
 
   return (
-    <div>
-      {/* Baby info header */}
-      <div className="flex items-center gap-4 mb-6">
-        <button
-          onClick={() => router.back()}
-          className="p-2 -ml-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-        >
-          <svg className="w-5 h-5 text-gray-600 dark:text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-          </svg>
+    <div className={viewMode}>
+      <header className="player">
+        {!overview && <Button isIconOnly variant="ghost" aria-label="返回" onPress={() => router.back()}><ChevronLeft /></Button>}
+        <button className="baby-link" aria-label="我的宝宝" onClick={() => router.push('/dashboard')}>
+          <Portrait gender={baby.gender} avatar={baby.avatar ?? (avatar?.id === baby.id ? avatar?.src : undefined)} size={overview ? 58 : 42} />
+          <span><b>{baby.name}<ChevronDown size={18} /></b>{calendarAge(baby.birthDate, localDate())}</span>
         </button>
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-100">{baby.name}</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {baby.gender === 'male' ? '男孩' : '女孩'} · 出生于 {baby.birthDate}
-          </p>
-        </div>
-      </div>
-
+        {!overview && <Button className="miniAdd" isIconOnly aria-label="新增记录" onPress={add}><Plus /></Button>}
+        <Button isIconOnly variant="ghost" aria-label="选项" onPress={() => setShowSettings(true)}><Settings /></Button>
+      </header>
       {duplicates.length > 0 && (
-        <details className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+        <details className="panel mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
           <summary className="cursor-pointer">{duplicates.length} 天有多条记录，展开核对</summary>
           <p className="my-2">同一天可能测量多次。请确认后再编辑或删除，建议先导出备份。</p>
           {duplicates.map(({ date, kind, rows }) => (
@@ -160,8 +196,8 @@ export default function BabyDetailPage() {
               {rows.map(row => (
                 <div key={row.id || row.recordName} className="flex flex-wrap items-center gap-3 py-2 text-xs">
                   <span className="flex-1">体重 {row.weight ?? '—'} kg · 身高 {row.height ?? '—'} cm · 头围 {row.headCircumference ?? '—'} cm</span>
-                  <button onClick={() => { setEditingRecord(row); setShowRecordForm(true); }}>编辑</button>
-                  <button className="text-red-500" onClick={() => handleDeleteRecord(row)}>删除</button>
+                  <button onClick={() => edit(row)}>编辑</button>
+                  <button className="text-red-500" onClick={() => setDeleting(row)}>删除</button>
                 </div>
               ))}
             </div>
@@ -169,163 +205,76 @@ export default function BabyDetailPage() {
         </details>
       )}
 
-      {/* Toolbar */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex gap-1 bg-gray-100 dark:bg-gray-700 rounded-xl p-1">
-          <button
-            onClick={() => setViewMode('chart')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              viewMode === 'chart'
-                ? 'bg-white dark:bg-gray-600 text-gray-800 dark:text-gray-100 shadow-sm'
-                : 'text-gray-500 dark:text-gray-400'
-            }`}
-          >
-            📊 曲线
-          </button>
-          <button
-            onClick={() => setViewMode('list')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              viewMode === 'list'
-                ? 'bg-white dark:bg-gray-600 text-gray-800 dark:text-gray-100 shadow-sm'
-                : 'text-gray-500 dark:text-gray-400'
-            }`}
-          >
-            📋 数据
-          </button>
-        </div>
-
-        <div className="flex gap-2">
-          <button
-            onClick={() => setShowSettings(s => !s)}
-            className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors text-gray-500 dark:text-gray-400"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </button>
-          <button
-            onClick={handleCsvExport}
-            disabled={records.length === 0}
-            className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors text-gray-500 dark:text-gray-400 disabled:opacity-30"
-            title="导出CSV"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0l-4 4m4-4v12" />
-            </svg>
-          </button>
-          <button
-            onClick={() => setShowCsvImport(true)}
-            className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors text-gray-500 dark:text-gray-400"
-            title="导入CSV"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-          </button>
-          <button
-            onClick={() => { setEditingRecord(null); setShowRecordForm(true); }}
-            className="w-10 h-10 flex items-center justify-center bg-blue-500 text-white rounded-full hover:bg-blue-600 transition-colors shadow-lg shadow-blue-500/25"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      {/* Settings panel */}
-      {showSettings && (
-        <div className="mb-4 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4 space-y-4">
-          <h3 className="font-semibold text-gray-800 dark:text-gray-100">选项</h3>
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-600 dark:text-gray-300">生长标准</span>
-            <div className="flex gap-1 bg-gray-100 dark:bg-gray-700 rounded-lg p-0.5">
-              {AVAILABLE_STANDARDS.map(s => (
-                <button
-                  key={s}
-                  onClick={() => setStandard(s)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    standard === s
-                      ? 'bg-white dark:bg-gray-600 text-gray-800 dark:text-gray-100 shadow-sm'
-                      : 'text-gray-500 dark:text-gray-400'
-                  }`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-600 dark:text-gray-300">性别</span>
-            <span className="text-sm text-gray-500 dark:text-gray-400">
-              {baby.gender === 'male' ? '男孩' : '女孩'}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Main content */}
-      {viewMode === 'chart' ? (
-        <div>
-          {/* Chart type selector - thumbnail style */}
-          <div className="flex gap-3 justify-center mb-4">
-            {measureTypes.map(type => (
-              <button
-                key={type}
-                onClick={() => setChartType(type)}
-                className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${
-                  chartType === type
-                    ? 'bg-blue-500 text-white shadow-md shadow-blue-500/25'
-                    : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-600 hover:border-blue-300 dark:hover:border-blue-500'
-                }`}
-              >
-                {measureLabels[type]}
-              </button>
-            ))}
-          </div>
-
-          {/* Standard selector - bottom tabs style */}
-          <div className="flex gap-1 justify-center mb-6">
-            {AVAILABLE_STANDARDS.map(s => (
-              <button
-                key={s}
-                onClick={() => setStandard(s)}
-                className={`px-4 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                  standard === s
-                    ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                    : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'
-                }`}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-
-          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
-            <GrowthChart
-              records={records}
-              birthDate={baby.birthDate}
-              gender={baby.gender}
-              standard={standard}
-              measureType={chartType}
-              babyName={baby.name}
-            />
-          </div>
-        </div>
+      {overview ? (
+        <GrowthOverview records={records} percentile={percentile} onAdd={add} onEdit={edit}
+          onChart={type => { setChartType(type); navigate('chart'); }} onList={listRecords} />
       ) : (
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
-          <GrowthRecordList
-            records={records}
-            birthDate={baby.birthDate}
-            gender={baby.gender}
-            standard={standard}
-            onEdit={record => { setEditingRecord(record); setShowRecordForm(true); }}
-            onDelete={handleDeleteRecord}
-          />
-        </div>
+        <>
+          <Options label="测量项目" items={measures} value={chartType} onChange={setChartType} describe={getMeasureTypeLabel} />
+          <div className="layout">
+            {chart ? (
+              <section>
+                <div className="between chart-heading">
+                  <div>
+                    <small>最新{getMeasureTypeLabel(chartType)}{latest && ' · ' + latest.date}</small>
+                    <div className="value">
+                      {displayNumber(latest?.[chartType])}<span>{getMeasureTypeUnit(chartType)}</span>
+                      {latest && <Chip>{percentile(latest, chartType)}</Chip>}
+                    </div>
+                  </div>
+                  <div className="std">{standards}</div>
+                </div>
+                <div className="between legend">
+                  <small><i />{baby.name}<i className="dash" />P50<i className="band" />P1–P99</small>
+                  <Button variant="ghost" isIconOnly aria-label={full ? '聚焦测量区间' : '完整参考范围'} onPress={() => setFull(!full)}>
+                    {full ? <Shrink /> : <Expand />}
+                  </Button>
+                </div>
+                <GrowthChart records={records} birthDate={baby.birthDate} gender={baby.gender} standard={standard}
+                  measureType={chartType} babyName={baby.name} full={full} />
+              </section>
+            ) : (
+              <section className="between">
+                <h2>{getMeasureTypeLabel(chartType)}记录 <em>{rows.length}</em></h2>
+                <Button variant="ghost" onPress={() => setAscending(!ascending)}>
+                  {ascending ? <ArrowUpWideNarrow /> : <ArrowDownWideNarrow />}{ascending ? '最早优先' : '最新优先'}
+                </Button>
+              </section>
+            )}
+            <section>
+              {chart ? (
+                <div className="between recent">
+                  <h2>近期记录</h2>
+                  <Button variant="ghost" onPress={() => navigate('list')}>查看全部<ChevronRight /></Button>
+                </div>
+              ) : <div className="between my-3"><small>{standard} · {sex}百分位</small>{csv}</div>}
+              <GrowthRecordList rows={chart ? rows.slice(0, 8) : rows} type={chartType} percentile={percentile} onEdit={edit} />
+            </section>
+          </div>
+        </>
       )}
-
+      <nav aria-label="成长记录">
+        {([['overview', House, '概览'], ['chart', ChartSpline, '曲线'], ['list', ClipboardList, '记录']] as const).map(([view, Icon, label]) => (
+          <Button key={view} variant="ghost" className={viewMode === view ? 'on' : ''}
+            aria-current={viewMode === view ? 'page' : undefined} onPress={() => overview && view === 'list' ? listRecords() : navigate(view)}><Icon />{label}</Button>
+        ))}
+      </nav>
+      {showSettings && (
+        <Panel title="选项" onClose={() => setShowSettings(false)}>
+          <div className="between"><div><h2>{baby.name}</h2><small>{sex} · 出生于 {baby.birthDate}</small></div><ThemeToggle /></div>
+          <h3>生长标准</h3>
+          {standards}
+          <div className="between"><h3>CSV 数据</h3>{csv}</div>
+          <Button variant="secondary" onPress={() => router.push('/dashboard')}>我的宝宝</Button>
+        </Panel>
+      )}
+      {deleting && (
+        <Panel title="删除整条记录" busy={busy} onClose={() => setDeleting(null)}>
+          <p>确定删除 {deleting.date} 的整条记录（包括所有测量值）吗？</p>
+          <Button className="w-full destructive" variant="danger" isDisabled={busy} onPress={() => handleDeleteRecord(deleting)}>确认删除</Button>
+          <Button variant="ghost" isDisabled={busy} onPress={() => setDeleting(null)}>保留记录</Button>
+        </Panel>
+      )}
       {/* Forms */}
       {showRecordForm && (
         <GrowthRecordForm
@@ -333,6 +282,7 @@ export default function BabyDetailPage() {
           birthDate={baby.birthDate}
           record={editingRecord}
           onSave={handleSaveRecord}
+          onDelete={editingRecord ? () => setDeleting(editingRecord) : undefined}
           onCancel={() => { setShowRecordForm(false); setEditingRecord(null); }}
         />
       )}

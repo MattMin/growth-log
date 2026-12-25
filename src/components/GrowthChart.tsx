@@ -1,5 +1,6 @@
 'use client';
 
+import { useTheme } from '@/contexts/ThemeContext';
 import { useMemo } from 'react';
 import {
   Chart as ChartJS,
@@ -27,9 +28,14 @@ interface GrowthChartProps {
   standard: string;
   measureType: MeasureType;
   babyName: string;
+  full: boolean;
 }
 
-export default function GrowthChart({ records, birthDate, gender, standard, measureType, babyName }: GrowthChartProps) {
+export default function GrowthChart({ records, birthDate, gender, standard, measureType, babyName, full }: GrowthChartProps) {
+  const { theme } = useTheme();
+  const dark = theme === 'dark';
+  const ink = dark ? '#c4dafa' : '#445578';
+  const measurement = dark ? '#53e8ce' : '#0062c9';
   const babyPoints = useMemo(() => records.flatMap(record => {
     const x = calculateAgeInMonths(birthDate, record.date);
     const y = record[measureType];
@@ -56,7 +62,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
     P1:  { color: 'rgba(156, 163, 175, 0.3)', width: 1, dash: [4, 4] },
     P3:  { color: 'rgba(156, 163, 175, 0.5)', width: 1, dash: [4, 4] },
     P15: { color: 'rgba(156, 163, 175, 0.6)', width: 1, dash: [] },
-    P50: { color: 'rgba(107, 114, 128, 0.8)', width: 2, dash: [] },
+    P50: { color: dark ? '#f1cd66' : '#947338', width: 2, dash: [5, 3] },
     P85: { color: 'rgba(156, 163, 175, 0.6)', width: 1, dash: [] },
     P97: { color: 'rgba(156, 163, 175, 0.5)', width: 1, dash: [4, 4] },
     P99: { color: 'rgba(156, 163, 175, 0.3)', width: 1, dash: [4, 4] },
@@ -84,12 +90,12 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
   datasets.push({
     label: babyName,
     data: babyPoints,
-    borderColor: 'rgb(239, 68, 68)',
-    backgroundColor: 'rgb(239, 68, 68)',
+    borderColor: measurement,
+    backgroundColor: measurement,
     borderWidth: 2.5,
     pointRadius: 4,
     pointBackgroundColor: 'white',
-    pointBorderColor: 'rgb(239, 68, 68)',
+    pointBorderColor: measurement,
     pointBorderWidth: 2,
     fill: false,
     tension: 0,
@@ -102,7 +108,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
 
   // Limit x-axis to latest measurement + 2 months
   const maxDataMonth = babyPoints.length > 0 ? babyPoints[babyPoints.length - 1].x : 12;
-  const xAxisMax = maxDataMonth + 2;
+  const xAxisMax = full ? Math.max(maxDataMonth, months[months.length - 1]) : maxDataMonth + 2;
 
   // Find the x value to use for right-side labels (the visible max)
   const labelsToAnnotate = percentileKeys.map(getPercentileLabel);
@@ -115,6 +121,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
       const yScale = scales.y;
       if (!yScale) return;
       const visibleXMax = scales.x.max;
+      const labels: { text: string; y: number }[] = [];
 
       chart.data.datasets.forEach((dataset) => {
         if (dataset.order === -1 || !labelsToAnnotate.includes(dataset.label as string)) return;
@@ -133,15 +140,31 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
         }
         if (yAtMax === null) return;
 
-        const pixelY = yScale.getPixelForValue(yAtMax);
-        ctx.save();
-        ctx.font = '10px sans-serif';
-        ctx.fillStyle = 'rgba(107, 114, 128, 0.8)';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(dataset.label as string, chartArea.right + 4, pixelY);
-        ctx.restore();
+        labels.push({ text: dataset.label as string, y: yScale.getPixelForValue(yAtMax) });
       });
+
+      // Keep labels readable even when several reference lines end within a few pixels.
+      labels.sort((a, b) => a.y - b.y);
+      const gap = Math.min(13, chartArea.height / Math.max(labels.length, 1));
+      let next = chartArea.top + gap / 2;
+      ctx.save();
+      ctx.font = '10px sans-serif';
+      ctx.fillStyle = ink;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.6;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      labels.forEach(({ text, y }, i) => {
+        const bottom = chartArea.bottom - (labels.length - i - 0.5) * gap;
+        const labelY = Math.min(bottom, Math.max(next, y));
+        ctx.beginPath();
+        ctx.moveTo(chartArea.right, y);
+        ctx.lineTo(chartArea.right + 10, labelY);
+        ctx.stroke();
+        ctx.fillText(text, chartArea.right + 13, labelY);
+        next = labelY + gap;
+      });
+      ctx.restore();
     },
   };
 
@@ -150,7 +173,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
     maintainAspectRatio: false,
     layout: {
       padding: {
-        right: 35,
+        right: 39,
       },
     },
     interaction: {
@@ -163,13 +186,13 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
         title: {
           display: true,
           text: '年龄 (月)',
-          color: '#9CA3AF',
+          color: ink,
         },
         min: 0,
         max: xAxisMax,
         ticks: {
-          stepSize: 2,
-          color: '#9CA3AF',
+          maxTicksLimit: 8,
+          color: ink,
         },
         grid: {
           color: 'rgba(156, 163, 175, 0.15)',
@@ -179,10 +202,10 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
         title: {
           display: true,
           text: unit,
-          color: '#9CA3AF',
+          color: ink,
         },
         ticks: {
-          color: '#9CA3AF',
+          color: ink,
         },
         grid: {
           color: 'rgba(156, 163, 175, 0.15)',
@@ -208,16 +231,14 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
 
   return (
     <div className="w-full">
-      <h3 className="text-center text-gray-600 dark:text-gray-300 font-medium mb-2">
-        {babyName} – {getMeasureTypeLabel(measureType)}
-      </h3>
-      <p className="text-center text-xs text-gray-500 mb-2">
+      <div className="plot">
+        <Line key={theme} data={chartData} options={options} plugins={[rightLabelPlugin]}
+          aria-label={babyName + ' · ' + getMeasureTypeLabel(measureType) + '生长曲线'} />
+      </div>
+      <small>
         {standard} 参考范围 0–{months[months.length - 1]} 月龄
         {measureType === 'height' && ' · 24 月龄前按卧位身长，此后按站立身高'}
-      </p>
-      <div className="relative" style={{ height: '400px' }}>
-        <Line data={chartData} options={options} plugins={[rightLabelPlugin]} />
-      </div>
+      </small>
     </div>
   );
 }

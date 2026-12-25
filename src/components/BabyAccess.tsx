@@ -1,5 +1,7 @@
 'use client';
 
+import { Panel } from './GameUI';
+import { Button } from '@heroui/react';
 import { useState, useEffect } from 'react';
 import { getSupabase } from '@/lib/supabase';
 import { AccessOperation, Editor, manageAccess } from '@/lib/cloud-access';
@@ -74,36 +76,29 @@ export default function BabyAccess({ baby, onClose }: { baby: Baby; onClose: () 
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center">
-      <div role="dialog" aria-modal="true" aria-label="共享与恢复"
-        className="max-h-[90dvh] w-full space-y-5 overflow-auto rounded-t-2xl bg-white p-6 text-sm sm:w-[440px] sm:rounded-2xl dark:bg-gray-800">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{baby.name} · 共享与恢复</h2>
-          <button disabled={busy} className="text-blue-500" onClick={() => {
-            if (!code.startsWith('R-') || confirm('已安全保存恢复 ID？关闭后无法再次查看。')) onClose();
-          }}>完成</button>
+    <Panel title={baby.name + ' · 共享与恢复'} busy={busy} onClose={() => {
+      if (!code.startsWith('R-') || confirm('已安全保存恢复 ID？关闭后无法再次查看。')) onClose();
+    }}>
+      <p className="text-gray-500">更换浏览器或清除网站数据后需用恢复 ID 取回管理权。请先保存恢复 ID。</p>
+      <fieldset disabled={busy} className="space-y-3 disabled:opacity-50">
+        <Button className="w-full" isDisabled={busy} onPress={() => run('recovery')}>生成或重置恢复 ID</Button>
+        <div className="flex justify-between text-blue-500">
+          <button onClick={() => run('share')}>生成或替换分享 ID</button>
+          <button onClick={() => run('revoke')}>作废分享 ID</button>
         </div>
-        <p className="text-gray-500">更换浏览器或清除网站数据后需用恢复 ID 取回管理权。请先保存恢复 ID。</p>
-        <fieldset disabled={busy} className="space-y-3 disabled:opacity-50">
-          <button className="w-full rounded-xl bg-blue-500 p-3 text-white" onClick={() => run('recovery')}>生成或重置恢复 ID</button>
-          <div className="flex justify-between text-blue-500">
-            <button onClick={() => run('share')}>生成或替换分享 ID</button>
-            <button onClick={() => run('revoke')}>作废分享 ID</button>
-          </div>
-          {code && <Credential code={code} />}
-          <p role="status">{busy ? '处理中…' : notice}</p>
-          <h3 className="font-semibold">共同编辑成员（{editors.length}）</h3>
-          {editors.map(member => (
-            <div key={member.id} className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="break-all font-mono text-xs">{member.id}</p>
-                <p className="text-xs text-gray-500">{new Date(member.since).toLocaleString()} 加入</p>
-              </div>
-              <button className="shrink-0 text-red-500" onClick={() => run('remove', member.id)}>移除</button>
+        {code && <Credential code={code} />}
+        <p role="status">{busy ? '处理中…' : notice}</p>
+        <h3 className="font-semibold">共同编辑成员（{editors.length}）</h3>
+        {editors.map(member => (
+          <div key={member.id} className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="break-all font-mono text-xs">{member.id}</p>
+              <p className="text-xs text-gray-500">{new Date(member.since).toLocaleString()} 加入</p>
             </div>
-          ))}
-        </fieldset>
-      </div>
-    </div>
+            <button className="shrink-0 text-red-500" onClick={() => run('remove', member.id)}>移除</button>
+          </div>
+        ))}
+      </fieldset>
+    </Panel>
   );
 }

@@ -1,6 +1,8 @@
 'use client';
 
-import { useRef, useState, useEffect } from 'react';
+import { Panel } from './GameUI';
+import { Button } from '@heroui/react';
+import { useRef, useState } from 'react';
 import { useData } from '@/contexts/DataContext';
 import { localDate } from '@/lib/calendar-age';
 import { applyImport, csvHeaders, planImport, submitOnce, type ImportPlan } from '@/lib/measurements';
@@ -24,11 +26,6 @@ export default function CsvImport({ babyId, birthDate, records, reload, onCancel
   const selection = useRef(0);
   const contents = useRef('');
   const lock = useRef(false);
-
-  useEffect(() => {
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = ''; };
-  }, []);
 
   const plan = (text: string, current: GrowthRecord[]) =>
     planImport(text, { babyId, birthDate, today: localDate() }, current);
@@ -100,60 +97,52 @@ export default function CsvImport({ babyId, birthDate, records, reload, onCancel
 
   const added = preview?.changes.filter(item => item.action === 'add').length ?? 0;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-sm sm:items-center">
-      <div role="dialog" aria-modal="true" aria-label="导入数据"
-        className="max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-6 sm:w-[480px] sm:rounded-2xl dark:bg-gray-800">
-        <div className="mb-5 flex items-center justify-between">
-          <button disabled={importing} onClick={onCancel} className="text-blue-500 disabled:opacity-40">
-            {message ? '完成' : '取消'}
-          </button>
-          <h2 className="text-lg font-semibold">导入数据</h2>
-          <button onClick={handleImport} disabled={!preview?.changes.length || reading || importing || !!message}
-            className="font-semibold text-blue-500 disabled:opacity-40">
-            {importing ? '导入中…' : '导入'}
-          </button>
+    <Panel title="导入数据" busy={importing} onClose={onCancel}>
+      <div className="space-y-4 text-sm">
+        <div className="space-y-2 rounded-xl bg-gray-50 p-4 dark:bg-gray-700/50">
+          <p>CSV 需包含日期和至少一项测量值。日期建议用 YYYY-MM-DD。</p>
+          <code className="block text-xs">{csvHeaders.join(', ')}</code>
+          <p className="text-xs text-gray-500 dark:text-gray-400">同日互补值会合并，空白保留原值。异常行不导入，冲突日期请手动核对。</p>
+          <input aria-label="选择 CSV 文件" type="file" accept=".csv" disabled={importing}
+            onClick={e => {
+              // Reset before opening the chooser so cancel/reselect cannot submit stale rows.
+              resetSelection();
+              e.currentTarget.value = '';
+            }} onChange={handleFileChange}
+            className="w-full truncate file:mr-3 file:rounded-lg file:bg-blue-50 file:px-3 file:py-2 file:text-blue-600" />
         </div>
-        <div className="space-y-4 text-sm">
-          <div className="space-y-2 rounded-xl bg-gray-50 p-4 dark:bg-gray-700/50">
-            <p>CSV 需包含日期和至少一项测量值。日期建议用 YYYY-MM-DD。</p>
-            <code className="block text-xs">{csvHeaders.join(', ')}</code>
-            <p className="text-xs text-gray-500 dark:text-gray-400">同日互补值会合并，空白保留原值。异常行不导入，冲突日期请手动核对。</p>
-            <input aria-label="选择 CSV 文件" type="file" accept=".csv" disabled={importing}
-              onClick={e => {
-                // Reset before opening the chooser so cancel/reselect cannot submit stale rows.
-                resetSelection();
-                e.currentTarget.value = '';
-              }} onChange={handleFileChange}
-              className="w-full truncate file:mr-3 file:rounded-lg file:bg-blue-50 file:px-3 file:py-2 file:text-blue-600" />
-          </div>
-          {reading && <p role="status">正在读取文件…</p>}
-          {message && <p role="status" className="font-medium">{message}</p>}
-          {error && <p role="alert" className="text-red-500">{error}</p>}
-          {preview && (
-            <>
-              {!message && <p>预计新增 {added} 条，更新 {preview.changes.length - added} 条</p>}
-              <p>合并 {preview.merged} 行 · 无变化跳过 {preview.skipped} 条 · 异常 {preview.issues.length} 行</p>
-              {preview.issues.length > 0 && (
-                <div className="max-h-32 overflow-auto text-xs text-amber-700 dark:text-amber-300">
-                  {preview.issues.map(issue => <p key={issue.row}>第 {issue.row} 行 · {issue.message}</p>)}
-                </div>
-              )}
-              {!message && preview.changes.length > 0 && (
-                <div className="max-h-60 divide-y divide-gray-200 overflow-auto text-xs dark:divide-gray-700">
-                  {preview.changes.map(({ action, record: r }) => (
-                    <div key={r.date} className="flex flex-wrap justify-between gap-2 py-2">
-                      <span>{action === 'add' ? '新增' : '更新'} · {r.date}</span>
-                      <span>{r.weight != null && `${r.weight} kg `}
-                        {r.height != null && `${r.height} cm `}
-                        {r.headCircumference != null && `头围 ${r.headCircumference} cm`}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
+        {reading && <p role="status">正在读取文件…</p>}
+        {message && <p role="status" className="font-medium">{message}</p>}
+        {error && <p role="alert" className="text-red-500">{error}</p>}
+        {preview && (
+          <>
+            {!message && <p>预计新增 {added} 条，更新 {preview.changes.length - added} 条</p>}
+            <p>合并 {preview.merged} 行 · 无变化跳过 {preview.skipped} 条 · 异常 {preview.issues.length} 行</p>
+            {preview.issues.length > 0 && (
+              <div className="max-h-32 overflow-auto text-xs text-amber-700 dark:text-amber-300">
+                {preview.issues.map(issue => <p key={issue.row}>第 {issue.row} 行 · {issue.message}</p>)}
+              </div>
+            )}
+            {!message && preview.changes.length > 0 && (
+              <div className="max-h-60 divide-y divide-gray-200 overflow-auto text-xs dark:divide-gray-700">
+                {preview.changes.map(({ action, record: r }) => (
+                  <div key={r.date} className="flex flex-wrap justify-between gap-2 py-2">
+                    <span>{action === 'add' ? '新增' : '更新'} · {r.date}</span>
+                    <span>{r.weight != null && `${r.weight} kg `}
+                      {r.height != null && `${r.height} cm `}
+                      {r.headCircumference != null && `头围 ${r.headCircumference} cm`}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </div>
-    </div>
+      {message ? <Button className="w-full" onPress={onCancel} isDisabled={importing}>完成</Button> : (
+        <Button className="w-full" onPress={handleImport} isDisabled={!preview?.changes.length || reading || importing}>
+          {importing ? '导入中…' : '导入'}
+        </Button>
+      )}
+    </Panel>
   );
 }

@@ -2,6 +2,9 @@
 
 import { Baby } from '@/lib/types';
 import { calendarAge, localDate } from '@/lib/calendar-age';
+import { Button } from '@heroui/react';
+import { Baby as Head, ChevronRight, Ellipsis, Ruler, Users, Weight } from 'lucide-react';
+import { Portrait } from './GameUI';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
@@ -129,62 +132,45 @@ export default function BabyCard({ baby, onEdit, onDelete, onManage, loadAvatar 
     }
   };
 
+  const href = '/dashboard/baby/' + encodeURIComponent(babyKey);
   return (
-    <div ref={cardRef} className="relative overflow-hidden rounded-2xl">
-      {/* Action buttons behind */}
-      <div className="absolute right-0 top-0 bottom-0 flex items-stretch" style={{ width: ACTION_WIDTH }}>
-        <button
-          onClick={() => { closeSwiped(); onEdit({ ...baby, avatar: avatarSrc }); }}
-          className="flex-1 flex items-center justify-center bg-blue-500 text-white text-sm font-medium"
-        >
-          编辑
-        </button>
-        <button
-          onClick={() => { closeSwiped(); if (babyKey) onDelete(babyKey); }}
-          className="flex-1 flex items-center justify-center bg-red-500 text-white text-sm font-medium"
-        >
-          删除
-        </button>
+    <div ref={cardRef} className="baby-card">
+      <div hidden={!swiped && !offsetX} className="absolute inset-y-0 right-0" style={{ width: ACTION_WIDTH }}>
+        <button tabIndex={swiped ? 0 : -1} className="h-full w-1/2 bg-blue-700 text-white"
+          onClick={() => { closeSwiped(); onEdit({ ...baby, avatar: avatarSrc }); }}>编辑</button>
+        <button tabIndex={swiped ? 0 : -1} className="h-full w-1/2 bg-red-700 text-white"
+          onClick={() => { closeSwiped(); if (babyKey) onDelete(babyKey); }}>{baby.role ? '移除' : '删除'}</button>
       </div>
-
-      {/* Swipeable card */}
-      <div
-        className="relative bg-white dark:bg-gray-800 shadow-sm border border-gray-100 dark:border-gray-700 p-5 transition-transform duration-150 ease-out"
-        style={{ transform: `translateX(${offsetX}px)` }}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-      >
-        <Link href={`/dashboard/baby/${babyKey}`} className="block">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-100 to-pink-100 dark:from-blue-900 dark:to-pink-900 flex items-center justify-center text-2xl flex-shrink-0 overflow-hidden">
-              {avatarSrc ? (
-                <img src={avatarSrc} alt={baby.name} className="w-full h-full object-cover" />
-              ) : (
-                baby.gender === 'male' ? '👦' : '👧'
-              )}
+      <article style={{ transform: 'translateX(' + offsetX + 'px)' }}
+        onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} onTouchCancel={closeSwiped}>
+        <div className="between">
+          <Link href={href} className="profile">
+            <Portrait gender={baby.gender} avatar={avatarSrc} />
+            <div className="min-w-0">
+              <h2>{baby.name}<ChevronRight size={16} /></h2>
+              <small>{baby.gender === 'male' ? '男孩' : '女孩'} · {age}</small>
+              {correctedAge && <small>校正年龄 {correctedAge}</small>}
             </div>
-            <div className="flex-1 min-w-0">
-              <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-100 truncate">
-                {baby.name}
-              </h3>
-              <p className="text-sm text-gray-500 dark:text-gray-400">{age}</p>
-              {correctedAge && (
-                <p className="text-xs text-gray-400 dark:text-gray-500">
-                  校正年龄：{correctedAge}
-                </p>
-              )}
-            </div>
-          </div>
-        </Link>
+          </Link>
+          <Button isIconOnly variant="ghost" aria-label={'管理' + baby.name} aria-expanded={swiped}
+            onPress={() => {
+              if (swiped) closeSwiped();
+              else { setOffsetX(-ACTION_WIDTH); setSwiped(true); }
+            }}><Ellipsis /></Button>
+        </div>
+        <div className="metrics">
+          <Link prefetch={false} href={href + '?measure=height'}><Ruler />身高</Link>
+          <Link prefetch={false} href={href + '?measure=weight'}><Weight />体重</Link>
+          <Link prefetch={false} href={href + '?measure=headCircumference'}><Head />头围</Link>
+        </div>
         {baby.role && (
-          <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-3 text-xs dark:border-gray-700">
-            <span className="text-gray-500">{baby.role === 'owner' ? '所有者' : '共同编辑'}</span>
-            <button className="text-blue-500" onClick={handleCopyId}>复制宝宝 ID</button>
-            {onManage && <button className="text-blue-500" onClick={onManage}>共享与恢复</button>}
+          <div className="between foot">
+            <small><Users />{baby.role === 'owner' ? '所有者' : '共同编辑'}</small>
+            <Button variant="ghost" onPress={handleCopyId}>复制宝宝 ID</Button>
+            {onManage && <Button variant="ghost" onPress={onManage}>共享与恢复</Button>}
           </div>
         )}
-      </div>
+      </article>
     </div>
   );
 }
