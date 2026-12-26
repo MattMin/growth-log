@@ -4,7 +4,7 @@ import { Button } from '@heroui/react';
 import { Share } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { localDate } from '@/lib/calendar-age';
-import { Panel } from './GameUI';
+import { Panel, Options } from './GameUI';
 import { useTheme } from '@/contexts/ThemeContext';
 import type { GrowthRecord } from '@/lib/types';
 import { drawShareCard } from '@/lib/share-card';
@@ -16,7 +16,13 @@ export default function ShareOverview({ name, birthDate, records, disabled }: {
   disabled: boolean;
 }) {
   const { theme } = useTheme();
-  const [anonymous, setAnonymous] = useState(false);
+  const [privacy, setPrivacy] = useState<'family' | 'hidden' | 'public'>(() => {
+    try {
+      const saved = localStorage.getItem('growth-log-share-mode');
+      if (saved === 'hidden' || saved === 'public') return saved;
+    } catch { /* Preferences may be unavailable. */ }
+    return 'family';
+  });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -28,9 +34,10 @@ export default function ShareOverview({ name, birthDate, records, disabled }: {
     if (image) return () => URL.revokeObjectURL(image.preview);
   }, [image]);
 
-  const capture = async (hideName = anonymous) => {
+  const capture = async (mode = privacy) => {
     if (capturing) return;
-    setAnonymous(hideName);
+    setPrivacy(mode);
+    try { localStorage.setItem('growth-log-share-mode', mode); } catch { /* Keep in memory. */ }
     setOpen(true);
     setCapturing(true);
     setImage(undefined);
@@ -38,14 +45,14 @@ export default function ShareOverview({ name, birthDate, records, disabled }: {
     try {
       await document.fonts.ready;
       if (!buttonRef.current) return;
-      const canvas = drawShareCard(hideName ? '' : name, birthDate, records, theme === 'dark');
+      const canvas = drawShareCard(mode === 'family' ? name : '', birthDate, records, theme === 'dark', mode === 'public');
       const blob = await new Promise<Blob | null>(resolve => {
         canvas.toBlob(resolve, 'image/png');
       });
       if (!blob) throw new Error('无法生成 PNG');
       if (buttonRef.current) {
         setImage({
-          file: new File([blob], `成长概览-${localDate()}.png`, { type: 'image/png' }),
+          file: new File([blob], `成长概览-${mode === 'public' ? localDate().slice(0, 7) : localDate()}.png`, { type: 'image/png' }),
           preview: URL.createObjectURL(blob),
         });
       }
@@ -88,11 +95,15 @@ export default function ShareOverview({ name, birthDate, records, disabled }: {
               {/* The preview is a locally generated PNG. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="overview-preview" src={image.preview} alt="成长概览图片预览" />
+              <Options label="分享范围" items={['家庭分享', '公开分享'] as const}
+                value={privacy === 'public' ? '公开分享' : '家庭分享'}
+                onChange={mode => { if (!sharing) void capture(mode === '公开分享' ? 'public' : 'hidden'); }} />
+              {privacy === 'public' ? <small>隐藏姓名，仅显示月龄和年月。图片仍包含测量值。</small> :
               <label className="share-privacy">
-                <input type="checkbox" checked={anonymous} disabled={sharing}
-                  onChange={event => void capture(event.target.checked)} />
+                <input type="checkbox" checked={privacy === 'hidden'} disabled={sharing}
+                  onChange={event => void capture(event.target.checked ? 'hidden' : 'family')} />
                 隐藏名字
-              </label>
+              </label>}
               {navigator.canShare?.({ files: [image.file] }) && (
                 <Button className="w-full" isDisabled={sharing} onPress={() => share(image.file)}>分享图片</Button>
               )}

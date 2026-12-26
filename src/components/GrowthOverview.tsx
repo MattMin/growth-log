@@ -3,7 +3,8 @@
 import { Button, Chip } from '@heroui/react';
 import { Activity, Baby as Head, ChevronRight, Plus, Ruler, Weight } from 'lucide-react';
 import { getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
-import { displayNumber, measurementRows, measurementValue, measures } from '@/lib/growth-view';
+import { useRowGesture } from './useRowGesture';
+import { changeLabel, dayGap, displayNumber, measurementRows, measurementValue, measures } from '@/lib/growth-view';
 import type { GrowthMetric, GrowthRecord } from '@/lib/types';
 
 function Spark({ rows }: { rows: GrowthRecord[] }) {
@@ -36,7 +37,7 @@ export default function GrowthOverview({ records, percentile, onChart, onEdit, o
   percentile: (row: GrowthRecord, type: GrowthMetric) => string;
   onChart: (type: GrowthMetric) => void;
   onEdit: (row: GrowthRecord) => void;
-  onAdd: () => void;
+  onAdd: (type?: GrowthMetric) => void;
   onList: () => void;
 }) {
   const ordered = measurementRows(records);
@@ -47,26 +48,12 @@ export default function GrowthOverview({ records, percentile, onChart, onEdit, o
         <div>
           <h2 className="attributes">成长属性</h2>
           <div className="powers">
-            {measures.map(type => {
-              const Icon = icons[type];
-              const latest = ordered.find(row => measurementValue(row, type) != null);
-              const number = displayNumber(measurementValue(latest, type), type);
-              return (
-                <Button variant="ghost" className="power" data-metric={type} key={type} onPress={() => onChart(type)}>
-                  <span className="caption"><Icon />{getMeasureTypeLabel(type)}</span>
-                  <span className={number.length > 4 ? 'num compact' : 'num'}>
-                    {number}{latest && <small>{getMeasureTypeUnit(type)}</small>}
-                  </span>
-                  {latest
-                    ? <Chip>{percentile(latest, type)}</Chip>
-                    : <span className="empty-measurement">暂无记录</span>}
-                  {latest && latest.date !== ordered[0].date && <span className="measured">{latest.date}</span>}
-                  {type === 'height' && latest && <Spark rows={ordered} />}
-                </Button>
-              );
-            })}
+            {measures.map(type => (
+              <MetricCard key={type} type={type} ordered={ordered} percentile={percentile}
+                open={() => onChart(type)} add={() => onAdd(type)} />
+            ))}
           </div>
-          <Button className="new" onPress={onAdd}><Plus strokeWidth={3.5} />新增记录</Button>
+          <Button className="new" onPress={() => onAdd()}><Plus strokeWidth={3.5} />新增记录</Button>
         </div>
         <section className="last">
           <div className="between">
@@ -89,5 +76,40 @@ export default function GrowthOverview({ records, percentile, onChart, onEdit, o
         </section>
       </div>
     </>
+  );
+}
+
+function MetricCard({ type, ordered, percentile, open, add }: {
+  type: GrowthMetric;
+  ordered: GrowthRecord[];
+  percentile: (row: GrowthRecord, type: GrowthMetric) => string;
+  open: () => void;
+  add: () => void;
+}) {
+  const { handlers, tap } = useRowGesture(add);
+  const Icon = icons[type];
+  const [latest, previous] = ordered.filter(row => measurementValue(row, type) != null);
+  const value = measurementValue(latest, type);
+  const prior = measurementValue(previous, type);
+  const number = displayNumber(value, type);
+  const unit = getMeasureTypeUnit(type);
+  return (
+    <div {...handlers} className="metric-touch">
+      <Button variant="ghost" className="power" data-metric={type} onPress={() => tap(open)}>
+        <span className="caption"><Icon />{getMeasureTypeLabel(type)}</span>
+        <span className={number.length > 4 ? 'num compact' : 'num'}>
+          {number}{latest && <small>{unit}</small>}
+        </span>
+        {latest ? <Chip>{percentile(latest, type)}</Chip> :
+          <span className="empty-measurement">长按录入{type === 'bmi' && '身高体重'}</span>}
+        {type === 'height' && latest && <Spark rows={ordered} />}
+        <span className="metric-delta">
+          {prior != null && value != null && <>
+            {changeLabel(value, prior, type, unit)} · {dayGap(latest.date, previous.date)}
+          </>}
+          {latest && latest.date !== ordered[0].date && <small>{latest.date}</small>}
+        </span>
+      </Button>
+    </div>
   );
 }

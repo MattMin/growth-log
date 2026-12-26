@@ -1229,3 +1229,114 @@ header {
   padding: 8px 12px;
   font-weight: 700;
 }
+
+/* Measurement cards and one-handed entry */
+.metric-touch, .record-wrap .stat {
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  min-width: 0;
+}
+.metric-touch .power {
+  height: 100%;
+  align-content: start;
+  grid-template-rows: 19px minmax(40px, auto) 26px auto;
+}
+.metric-touch .spark { grid-row: 3; }
+.metric-delta {
+  grid-area: 4 / 1 / 5 / -1;
+  font-size: 13px;
+  font-weight: 850;
+  line-height: 1.35;
+  min-height: 18px;
+}
+.metric-delta small {
+  display: block;
+  color: #162b50;
+  font-size: 11px;
+}
+.num, .value, .stat, .metric-delta, .input, .point-bubble { font-variant-numeric: tabular-nums; }
+.field-tools { color: var(--blue); }
+.field-tools button { min-height: 44px; padding: 0 10px; font-weight: 800; }
+.field-tools button:disabled { opacity: .45; }
+.field small { font-size: 12px; }
+.field .input:focus { outline: 2px solid var(--blue); outline-offset: 1px; }
+.field .between { flex-wrap: wrap; gap: 2px; }
+.metric-touch .empty-measurement { grid-column: 1 / -1; white-space: normal; }
+@media (max-height: 380px) {
+  .modal__footer .field-tools { display: none; }
+}
+.input[aria-invalid="true"] { border-color: #c63848; }
+.row.switch-baby .bear { width: 40px; }
+.switch-baby b { margin-right: auto; overflow-wrap: anywhere; }
+.switch-baby[aria-current="true"] { color: var(--blue); }
+
+/* Keep the row in place when showing its actions. */
+.record-wrap { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+.record-wrap .stat[aria-expanded="true"] { padding-right: 146px; font-size: 12px; }
+.record-wrap .stat[aria-expanded="true"] :is(svg, .percent) { display: none; }
+.record-wrap .stat[aria-expanded="true"] strong { font-size: 14px; }
+.row-actions { position: absolute; inset: 0 0 0 auto; display: flex; }
+.row-actions button { width: 70px; color: white; font-weight: 800; background: #1859bc; }
+.row-actions button:last-child { background: #b03244; }
+.month-title {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 2;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 14px;
+  scroll-margin-top: env(safe-area-inset-top, 0px);
+}
+.month-jump { padding-block: 6px; font-weight: 700; }
+.month-jump select { min-height: 44px; color: var(--blue); background: var(--paper); }
+body:has(.chart)::before { --rays: #ffffff08; }
+.chart .plot { height: clamp(242px, 31dvh, 365px); }
+.point-bubble {
+  position: absolute;
+  pointer-events: none;
+  display: grid;
+  background: #112754f5;
+  padding: 7px 12px;
+  color: white;
+  border: 2px solid #6cbaff;
+  box-shadow: 0 3px #10234955;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.point-bubble b { color: #ffdc52; font-size: 16px; }
+.plot-tools .idle-reset { display: none; }
+.curve-screen {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: var(--paper);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+body:has(.curve-screen[open]) { overflow: hidden; }
+.chart .curve-screen .plot { height: max(230px, calc(100dvh - 235px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); }
+.dark { --sub: #d1e1fb; }
+.modal__footer .button { box-shadow: 0 3px var(--edge), inset 0 -4px #ec931b; }
+@keyframes ux-forward { from { opacity: .6; translate: 18px 0; } }
+@keyframes ux-back { from { opacity: .65; translate: -14px 0; } }
+@keyframes ux-highlight { 40% { filter: brightness(1.25); } }
+@keyframes ux-sheet { from { translate: 0 36px; opacity: .65; } 80% { translate: 0 -3px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .chart .layout, .list .layout { animation: ux-forward 190ms ease-out; }
+  .overview .arena { animation: ux-back 180ms ease-out; }
+  .player, .curve-screen[open] { animation: growth-enter 170ms ease-out; }
+  .record-wrap .stat { transition: padding-right 160ms ease-out; }
+  [data-updated] :is(.num, .value, .last .row:first-of-type) { animation: ux-highlight 450ms ease-out; }
+  .tabs__indicator { transition: translate 175ms ease, width 175ms ease; }
+  @media (max-width: 639px) {
+    .modal__dialog { animation: ux-sheet 190ms ease-out; }
+  }
+}

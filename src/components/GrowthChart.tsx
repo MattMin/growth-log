@@ -1,10 +1,10 @@
 'use client';
 
 import { useTheme } from '@/contexts/ThemeContext';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@heroui/react';
-import { crosshair, useChartExplorer } from './useChartExplorer';
-import { ChevronLeft, ChevronRight, Expand, RotateCcw, Shrink, ZoomIn } from 'lucide-react';
+import { crosshair, useChartExplorer, useExplorerState } from './useChartExplorer';
+import { Maximize2, X, ChevronLeft, ChevronRight, Expand, RotateCcw, Shrink, ZoomIn } from 'lucide-react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -20,7 +20,8 @@ import {
 import { Line } from 'react-chartjs-2';
 import type { GrowthMetric, GrowthRecord, GrowthStandard } from '@/lib/types';
 import { calculateMeasurementAge, calculatePercentile, formatPercentile, getPercentileData, getPercentileLabel, percentileKeys, getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
-import { displayNumber, measurementValue } from '@/lib/growth-view';
+import { calendarAge } from '@/lib/calendar-age';
+import { changeLabel, displayNumber, measurementValue } from '@/lib/growth-view';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Legend, Filler);
 
@@ -35,7 +36,45 @@ interface GrowthChartProps {
   onToggleRange: () => void;
 }
 
-export default function GrowthChart({ records, birthDate, gender, standard, measureType, babyName, full, onToggleRange }: GrowthChartProps) {
+export default function GrowthChart(props: GrowthChartProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const state = useExplorerState();
+  useEffect(() => {
+    const sync = () => {
+      if (history.state?.curveScreen) {
+        dialog.current?.showModal();
+        setExpanded(true);
+      } else {
+        dialog.current?.close();
+        setExpanded(false);
+      }
+    };
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  function close() {
+    setExpanded(false);
+    if (history.state?.curveScreen) history.back();
+  }
+  return <>
+    <Plot {...props} state={state} enlarge={() => {
+      history.pushState({ ...history.state, curveScreen: true }, '');
+      setExpanded(true);
+      dialog.current?.showModal();
+    }} />
+    <dialog className="curve-screen" ref={dialog} aria-label="全屏曲线" onClose={close}>
+      <div className="between">
+        <h2>{getMeasureTypeLabel(props.measureType)} · {props.standard}</h2>
+        <Button aria-label="退出全屏" isIconOnly onPress={() => dialog.current?.close()}><X /></Button>
+      </div>
+      {expanded && <Plot {...props} state={state} />}
+    </dialog>
+  </>;
+}
+
+function Plot({ state, enlarge, records, birthDate, gender, standard, measureType, babyName, full, onToggleRange }: GrowthChartProps & { state: ReturnType<typeof useExplorerState>; enlarge?: () => void }) {
   const { theme } = useTheme();
   const dark = theme === 'dark';
   const ink = dark ? '#c4dafa' : '#445578';
@@ -57,7 +96,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
   const maxDataMonth = babyPoints.length ? babyPoints[babyPoints.length - 1].x : 12;
   const xAxisMax = full ? Math.max(maxDataMonth, lastMonth) : maxDataMonth + 2;
   const { selected, view, index, handlers, chart, step, zoomed, canZoom, zoom, reset } =
-    useChartExplorer(babyPoints, xAxisMax);
+    useChartExplorer(babyPoints, xAxisMax, theme, state);
   const showReference = full || maxDataMonth >= firstMonth;
 
   // Dragging the cursor should only redraw the crosshair, not rebuild every LMS series.
@@ -74,11 +113,11 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
 
     const percentileLineStyles: Record<string, { color: string; width: number; dash: number[] }> = {
       P1:  { color: 'rgba(156, 163, 175, 0.3)', width: 1, dash: [4, 4] },
-      P3:  { color: 'rgba(156, 163, 175, 0.5)', width: 1, dash: [4, 4] },
-      P15: { color: 'rgba(156, 163, 175, 0.6)', width: 1, dash: [] },
+      P3:  { color: 'rgba(156, 163, 175, 0.34)', width: 1, dash: [4, 4] },
+      P15: { color: 'rgba(156, 163, 175, 0.4)', width: 1, dash: [] },
       P50: { color: dark ? '#f1cd66' : '#947338', width: 2, dash: [5, 3] },
-      P85: { color: 'rgba(156, 163, 175, 0.6)', width: 1, dash: [] },
-      P97: { color: 'rgba(156, 163, 175, 0.5)', width: 1, dash: [4, 4] },
+      P85: { color: 'rgba(156, 163, 175, 0.4)', width: 1, dash: [] },
+      P97: { color: 'rgba(156, 163, 175, 0.34)', width: 1, dash: [4, 4] },
       P99: { color: 'rgba(156, 163, 175, 0.3)', width: 1, dash: [4, 4] },
     };
 
@@ -239,6 +278,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
     <div className="w-full">
       <div className="between legend">
         <small><i />{babyName}{showReference && <><i className="dash" />P50<i className="band" />P1–P99</>}</small>
+        {enlarge && <Button className="ml-auto" isIconOnly variant="ghost" aria-label="全屏查看" onPress={enlarge}><Maximize2 /></Button>}
         <Button variant="ghost" isIconOnly aria-label={full ? '聚焦测量区间' : '完整参考范围'} onPress={onToggleRange}>
           {full ? <Shrink /> : <Expand />}
         </Button>
@@ -246,6 +286,11 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
       <div className="plot" {...handlers} onContextMenu={event => event.preventDefault()}>
         <Line ref={chart} key={theme} data={chartData} options={options} plugins={[rightLabelPlugin, crosshair]}
           aria-label={babyName + ' · ' + getMeasureTypeLabel(measureType) + '生长曲线'} />
+        {selected && <div className="point-bubble" aria-hidden>
+          <span>{selected.date} · {calendarAge(birthDate, selected.date)}</span>
+          <b>{displayNumber(selected.y, measureType)} {unit} {rank != null && ' · ' + formatPercentile(rank)}</b>
+          {index > 0 && <span>较上次 {changeLabel(selected.y, babyPoints[index - 1].y, measureType, unit)}</span>}
+        </div>}
       </div>
       <div className="plot-tools" role="group" aria-label="浏览测量点"
         onKeyDown={event => {
@@ -271,7 +316,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
           onPress={() => step(1)}><ChevronRight /></Button>
         <Button isIconOnly variant="ghost" aria-label="放大时间轴" isDisabled={!canZoom}
           onPress={zoom}><ZoomIn /></Button>
-        <Button isIconOnly variant="ghost" aria-label="重置视图" isDisabled={!zoomed && !selected}
+        <Button className={zoomed || selected ? undefined : "idle-reset"} isIconOnly variant="ghost" aria-label="重置视图" isDisabled={!zoomed && !selected}
           onPress={reset}><RotateCcw /></Button>
       </div>
       <small className="reference-note">

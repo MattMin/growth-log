@@ -27,3 +27,14 @@ export function displayNumber(value?: number, type?: GrowthMetric) {
   if (type === 'bmi') return value.toFixed(1);
   return Number.isInteger(value) ? value.toFixed(1) : String(value);
 }
+
+export function changeLabel(current: number, previous: number, type: GrowthMetric, unit = '') {
+  const precision = type === 'bmi' ? 1 : 2;
+  const delta = Number((current - previous).toFixed(precision));
+  return delta === 0 ? '持平' : (delta > 0 ? '+' : '') + delta + (unit ? ' ' + unit : '');
+}
+
+export function dayGap(later: string, earlier: string) {
+  const days = Math.round((Date.parse(later) - Date.parse(earlier)) / 86400000);
+  return days ? days + ' 天' : '同日';
+}

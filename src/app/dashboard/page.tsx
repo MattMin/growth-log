@@ -4,7 +4,7 @@ import { Button } from '@heroui/react';
 import { Plus } from 'lucide-react';
 import Header from '@/components/Header';
 import { Panel, Portrait } from '@/components/GameUI';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useData } from '@/contexts/DataContext';
 import { SyncError } from '@/lib/growth-sync';
 import { Baby } from '@/lib/types';
@@ -24,6 +24,16 @@ export default function DashboardPage() {
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState<string>();
 
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (loading || cloudError || url.searchParams.get('add') !== '1') return;
+    const timer = window.setTimeout(() => {
+      url.searchParams.delete('add');
+      history.replaceState(null, '', url);
+      setShowForm(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loading, cloudError]);
   const handleSave = async (baby: Baby) => {
     if (saving) return;
     setSaving(true);

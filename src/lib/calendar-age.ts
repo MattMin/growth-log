@@ -5,10 +5,10 @@ export function localDate(now = new Date()): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-export function calendarAge(start: string, today: string): string {
+function ageParts(start: string, today: string) {
   const birth = new Date(start);
   const end = new Date(today);
-  if (!Number.isFinite(birth.getTime()) || !Number.isFinite(end.getTime()) || end < birth) return '—';
+  if (!Number.isFinite(birth.getTime()) || !Number.isFinite(end.getTime()) || end < birth) return undefined;
   const year = end.getUTCFullYear();
   const month = end.getUTCMonth();
   let months = (year - birth.getUTCFullYear()) * 12 + month - birth.getUTCMonth();
@@ -23,6 +23,14 @@ export function calendarAge(start: string, today: string): string {
     anchor = anniversary(month - 1);
   }
   const days = (end.getTime() - anchor) / 86400000;
+  return { months, days };
+}
+
+export function calendarAge(start: string, today: string, monthsOnly = false): string {
+  const age = ageParts(start, today);
+  if (!age) return '—';
+  const { months, days } = age;
+  if (monthsOnly) return months + ' 月龄';
   const parts = [];
   if (months >= 12) parts.push(Math.floor(months / 12) + ' 年');
   if (months % 12) parts.push(months % 12 + ' 月');

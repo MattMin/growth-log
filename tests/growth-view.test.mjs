@@ -41,3 +41,24 @@ test('BMI is derived from valid measurements in the same record', () => {
   }
   assert.equal('bmi' in complete, false);
 });
+
+test('metric comparisons preserve the sign, display precision and calendar interval', async () => {
+  const { changeLabel, dayGap } = await import('../src/lib/growth-view.ts');
+  assert.equal(changeLabel(9.52, 9.4, 'weight'), '+0.12');
+  assert.equal(changeLabel(14.53, 14.81, 'bmi'), '-0.3');
+  assert.equal(changeLabel(67, 67, 'height'), '持平');
+  assert.equal(dayGap('2024-03-01', '2024-02-28'), '2 天');
+  assert.equal(dayGap('2024-03-01', '2024-03-01'), '同日');
+});
+
+test('public sharing uses completed calendar months without a day count', async () => {
+  const { calendarAge } = await import('../src/lib/calendar-age.ts');
+  assert.equal(calendarAge('2024-01-31', '2025-02-27', true), '12 月龄');
+  assert.equal(calendarAge('2024-01-31', '2025-02-28', true), '13 月龄');
+});
+
+test('rounded changes include units only for nonzero deltas', async () => {
+  const { changeLabel } = await import('../src/lib/growth-view.ts');
+  assert.equal(changeLabel(14.51, 14.5, 'bmi', 'kg/m²'), '持平');
+  assert.equal(changeLabel(9.5, 9.52, 'weight', 'kg'), '-0.02 kg');
+});

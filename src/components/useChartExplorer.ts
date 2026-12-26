@@ -13,6 +13,12 @@ export const crosshair: Plugin<'line'> = {
     if (!active) return;
     const { x, y } = active.element;
     const { ctx, chartArea: area } = chart;
+    const bubble = chart.canvas.parentElement?.querySelector<HTMLElement>('.point-bubble');
+    if (bubble) {
+      bubble.style.left = Math.max(0, Math.min(chart.width - bubble.offsetWidth,
+        x - bubble.offsetWidth / 2)) + 'px';
+      bubble.style.top = (y > bubble.offsetHeight + 22 ? y - bubble.offsetHeight - 18 : y + 18) + 'px';
+    }
     ctx.save();
     ctx.strokeStyle = String(chart.data.datasets[active.datasetIndex].borderColor);
     ctx.lineWidth = 1.5;
@@ -34,13 +40,19 @@ export const crosshair: Plugin<'line'> = {
   },
 };
 
-export function useChartExplorer(points: Point[], limit: number) {
+export function useExplorerState() {
+  const [range, setRange] = useState<MonthWindow>();
+  const [selection, setSelection] = useState<string>();
+  return { range, setRange, selection, setSelection };
+}
+
+export function useChartExplorer(points: Point[], limit: number, theme: string, state: ReturnType<typeof useExplorerState>) {
   const chart = useRef<Chart<'line'> | null>(null);
   const touches = useRef(new Map<number, Touch>());
   const gesture = useRef<Gesture | null>(null);
+  const lastTap = useRef<{ time: number; point: Touch } | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const [range, setRange] = useState<MonthWindow>();
-  const [selection, setSelection] = useState<string>();
+  const { range, setRange, selection, setSelection } = state;
   const view = range && range.max <= limit ? range : { min: 0, max: limit };
   const span = view.max - view.min;
   const zoomed = span < limit;
@@ -55,7 +67,7 @@ export function useChartExplorer(points: Point[], limit: number) {
     if (!plot) return;
     plot.setActiveElements(selected ? [{ datasetIndex: plot.data.datasets.length - 1, index }] : []);
     plot.draw();
-  }, [index, selected, points]);
+  }, [index, selected, points, theme]);
 
   function move(width: number, anchor: number, fraction = 0.5) {
     setRange(monthWindow(limit, width, anchor, fraction));
@@ -135,14 +147,24 @@ export function useChartExplorer(points: Point[], limit: number) {
     if (!touches.current.delete(event.pointerId)) return;
     clearTimeout(timer.current);
     const action = gesture.current;
+    const point = position(event);
+    const last = lastTap.current;
+    lastTap.current = null;
     if (event.type === 'pointerup' && action && !action.distance && !action.inspecting &&
-      Math.abs(position(event).x - action.start.x) < 6) inspect(position(event));
+      Math.hypot(point.x - action.start.x, point.y - action.start.y) < 6) {
+      if (last && event.timeStamp - last.time < 320 && Math.hypot(point.x - last.point.x, point.y - last.point.y) < 24) {
+        move(limit, limit / 2);
+      } else {
+        inspect(point);
+        lastTap.current = { time: event.timeStamp, point };
+      }
+    }
     gesture.current = null;
   }
 
   return {
     chart, view, selected, index, step, zoomed,
-    zoom: () => move(span / 2, selected?.x ?? (view.min + view.max) / 2),
+    zoom: () => move(span / 2, selected?.x ?? points.at(-1)?.x ?? (view.min + view.max) / 2),
     canZoom: span > 1,
     reset: () => move(limit, limit / 2),
     handlers: { onPointerDown: start, onPointerMove: drag, onPointerUp: end,

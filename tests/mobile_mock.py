@@ -81,6 +81,7 @@ def check(page):
     button('新增记录').click()
     field = page.get_by_placeholder('例 3.5')
     field.fill('10.25')
+    page.wait_for_timeout(650)
     capture('04-form')
     button('关闭').click()
     page.keyboard.press('Escape')
@@ -154,6 +155,7 @@ def check(page):
     expect(notice).to_be_empty()
     capture('07-dark')
     button('我的宝宝').click()
+    button('管理宝宝').click()
     page.locator('.metrics a[href$="measure=height"]').last.click()
     expect(tab('身高')).to_have_attribute('aria-selected', 'true')
     assert 'mock-growth-threshold?measure=height' in page.url

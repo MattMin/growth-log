@@ -256,13 +256,29 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return growthRecords.read(babyId, isCurrent => readGrowthRecords(babyId, isCurrent), fresh);
   }, [growthRecords, isSupabase, readGrowthRecords]);
 
+  // All babies share one localStorage array. Serialize the read/check/write across tabs.
+  async function localWrite<T>(write: () => T): Promise<T> {
+    return navigator.locks ? navigator.locks.request('growth-log-records', write) : write();
+  }
+
+  // Don't recreate a measurement deleted elsewhere or overwrite a newer local edit.
+  function checkLocalOriginal(original: GrowthRecord) {
+    const current = getLocalGrowthRecords(original.babyId).find(row => row.recordName === original.recordName);
+    if (!current || Object.keys(changedFields(recordFields(current), recordFields(original))).length) {
+      throw new SyncError('conflict');
+    }
+  }
+
   const saveRecord = async (record: GrowthRecord, original?: GrowthRecord, importing = false) => {
     const sb = getSupabase();
     const updateCache = growthRecords.prepareUpdate(record.babyId);
     if (!sb) {
-      const saved = saveLocalGrowthRecord(record);
-      updateCache(() => getLocalGrowthRecords(record.babyId));
-      return saved;
+      return localWrite(() => {
+        if (original) checkLocalOriginal(original);
+        const saved = saveLocalGrowthRecord(record);
+        updateCache(() => getLocalGrowthRecords(record.babyId));
+        return saved;
+      });
     }
     if (original && (!original.id || original.id !== record.id || original.babyId !== record.babyId)) {
       throw new Error('记录与原始数据不匹配');
@@ -280,9 +296,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const sb = getSupabase();
     const updateCache = growthRecords.prepareUpdate(record.babyId);
     if (!sb) {
-      deleteLocalGrowthRecord(record.recordName!);
-      updateCache(() => getLocalGrowthRecords(record.babyId));
-      return;
+      return localWrite(() => {
+        checkLocalOriginal(record);
+        deleteLocalGrowthRecord(record.recordName!);
+        updateCache(() => getLocalGrowthRecords(record.babyId));
+        return;
+      });
     }
     await write(sb, 'delete', record.babyId, record.id, record.version, {});
     updateCache(records => records.filter(row => row.id !== record.id));

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useData, useGrowthRecords } from '@/contexts/DataContext';
 import type { GrowthMetric, GrowthRecord, GrowthStandard } from '@/lib/types';
 import { Button, Chip } from '@heroui/react';
@@ -56,9 +56,34 @@ function BabyDetail({ babyId }: { babyId: string }) {
   const [deleting, setDeleting] = useState<GrowthRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const [showRecordForm, setShowRecordForm] = useState(false);
+  // Edits already own a history entry. Only direct row deletion needs its own.
+  const askDelete = useCallback((row: GrowthRecord) => {
+    history.pushState({ ...history.state, deleteSheet: babyId, deleteKey: row.id || row.recordName }, '');
+    setDeleting(row);
+  }, [babyId]);
+  const dismissDelete = () => {
+    setDeleting(null);
+    if (history.state?.deleteSheet === babyId) history.back();
+  };
+  useEffect(() => {
+    const syncDelete = ({ state }: PopStateEvent) => {
+      if (state?.deleteSheet === babyId) {
+        const row = records.find(item => (item.id || item.recordName) === state.deleteKey);
+        if (row) setDeleting(row);
+      } else if (deleting && !showRecordForm) {
+        if (busy) askDelete(deleting);
+        else setDeleting(null);
+      }
+    };
+    window.addEventListener('popstate', syncDelete);
+    return () => window.removeEventListener('popstate', syncDelete);
+  }, [babyId, busy, deleting, records, showRecordForm, askDelete]);
   const [editingRecord, setEditingRecord] = useState<GrowthRecord | null>(null);
   const [showCsvImport, setShowCsvImport] = useState(false);
-  const [standard, setStandard] = useState<GrowthStandard>('WHO');
+  const params = useSearchParams();
+  const [standard, setStandard] = useState<GrowthStandard>(params.get('standard') === 'CDC' ? 'CDC' : 'WHO');
+  const [switching, setSwitching] = useState(false);
+  const [focusMetric, setFocusMetric] = useState<GrowthMetric>();
   const [showSettings, setShowSettings] = useState(false);
   const recordsSectionRef = useRef<HTMLElement>(null);
 
@@ -88,6 +113,11 @@ function BabyDetail({ babyId }: { babyId: string }) {
     }
     refreshRecords();
     if (isSupabase) return watchResume(refreshRecords);
+    const changed = (event: StorageEvent) => {
+      if (event.key === 'growth-log-records' || event.key === null) refreshRecords();
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
   }, [initializing, hasBaby, cloudError, isSupabase, router, refreshRecords]);
 
   useEffect(() => {
@@ -118,14 +148,14 @@ function BabyDetail({ babyId }: { babyId: string }) {
       setNotice({ message: editingRecord ? '记录已更新' : '记录已添加' });
     } catch (error) {
       if (error instanceof SyncError && error.reason === 'conflict') {
-        if (!confirm('这条记录已被修改或删除，本次未覆盖。确定关闭草稿并重新加载？取消可保留输入以便核对。')) return;
+        if (!confirm('这条记录已被修改或删除，本次未覆盖。确定关闭草稿并重新加载？取消可保留输入以便核对。')) return false;
       } else {
         alert(error instanceof SyncError ? error.message : '保存失败，请检查网络和编辑权限。');
-        return;
+        return false;
       }
     }
-    closeRecord();
     refreshRecords();
+    return true;
   };
 
   const handleDeleteRecord = async (record: GrowthRecord) => {
@@ -140,7 +170,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
       return;
     } finally {
       setBusy(false);
-      setDeleting(null);
+      dismissDelete();
     }
     refreshRecords();
   };
@@ -221,7 +251,8 @@ function BabyDetail({ babyId }: { babyId: string }) {
     const available = [chartType, ...measures].find(type => records.some(row => measurementValue(row, type) != null));
     navigate('list', available);
   };
-  const edit = (row: GrowthRecord | null) => {
+  const edit = (row: GrowthRecord | null, metric?: GrowthMetric) => {
+    setFocusMetric(metric);
     // Back dismisses the sheet first. Keep drafts and measurements out of history.
     if (history.state?.recordSheet !== babyId) {
       history.pushState({ ...history.state, recordSheet: babyId, editKey: row?.id || row?.recordName }, '');
@@ -229,16 +260,16 @@ function BabyDetail({ babyId }: { babyId: string }) {
     setEditingRecord(row);
     setShowRecordForm(true);
   };
-  const add = () => edit(null);
+  const add = () => edit(null, overview ? undefined : chartType);
 
   return (
-    <div className={viewMode}>
+    <div className={viewMode} data-updated={notice ? true : undefined}>
       <div className="record-notice" role="status" aria-atomic="true" data-html2canvas-ignore>
         {notice && <span>{notice.message}</span>}
       </div>
       <header className="player">
         {!overview && <Button isIconOnly variant="ghost" aria-label="返回成长概览" onPress={() => navigate('overview')}><ChevronLeft /></Button>}
-        <button className="baby-link" aria-label="我的宝宝" onClick={() => router.push('/dashboard')}>
+        <button className="baby-link" aria-label="我的宝宝" onClick={() => setSwitching(true)}>
           <Portrait gender={baby.gender} avatar={baby.avatar ?? (avatar?.id === baby.id ? avatar?.src : undefined)} size={overview ? 58 : 42} />
           <span><b>{baby.name}<ChevronDown size={18} /></b>{calendarAge(baby.birthDate, localDate())}</span>
         </button>
@@ -275,7 +306,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
           {!snapshot?.failed && <GrowthPlaceholder />}
         </>
       ) : overview ? (
-        <GrowthOverview records={records} percentile={percentile} onAdd={add} onEdit={edit}
+        <GrowthOverview records={records} percentile={percentile} onAdd={type => edit(null, type)} onEdit={edit}
           onChart={type => navigate('chart', type)} onList={listRecords} />
       ) : (
         <>
@@ -320,12 +351,34 @@ function BabyDetail({ babyId }: { babyId: string }) {
               </small>{csv}</div>}
               {!chart && bmiHelp}
               <div id="growth-records">
-                <GrowthRecordList rows={chart && !showAllChartRecords ? rows.slice(0, RECENT_RECORD_LIMIT) : rows}
+                <GrowthRecordList grouped={!chart} onDelete={askDelete} rows={chart && !showAllChartRecords ? rows.slice(0, RECENT_RECORD_LIMIT) : rows}
                   type={chartType} percentile={percentile} onEdit={edit} />
               </div>
             </section>
           </div>
         </>
+      )}
+      {switching && (
+        <Panel title="切换宝宝" onClose={() => setSwitching(false)}>
+          {babies.map(item => {
+            const id = item.id || item.recordName;
+            if (!id) return null;
+            return <button className="row switch-baby" key={id} aria-current={id === babyId}
+              onClick={() => {
+                setSwitching(false);
+                if (id === babyId) return;
+                const query = overview ? '' : (chart ? '?measure=' : '?view=list&measure=') + chartType;
+                router.push('/dashboard/baby/' + encodeURIComponent(id) + query +
+                  (standard === 'CDC' ? (query ? '&' : '?') + 'standard=CDC' : ''));
+              }}>
+              <Portrait gender={item.gender} avatar={item.avatar} size={40} />
+              <b>{item.name}</b><small>{calendarAge(item.birthDate, localDate())}</small>
+              {id === babyId && <span aria-label="当前宝宝">✓</span>}
+            </button>;
+          })}
+          <Button onPress={() => router.push('/dashboard?add=1')}><Plus />添加宝宝</Button>
+          <Button variant="secondary" onPress={() => router.push('/dashboard')}>管理宝宝</Button>
+        </Panel>
       )}
       {showSettings && (
         <Panel title="选项" onClose={() => setShowSettings(false)}>
@@ -340,15 +393,15 @@ function BabyDetail({ babyId }: { babyId: string }) {
         </Panel>
       )}
       {deleting && (
-        <Panel title="删除整条记录" busy={busy} onClose={() => setDeleting(null)}>
+        <Panel title="删除整条记录" busy={busy} onClose={dismissDelete}>
           <p>确定删除 {deleting.date} 的整条记录（包括所有测量值）吗？</p>
           <Button className="w-full destructive" variant="danger" isDisabled={busy} onPress={() => handleDeleteRecord(deleting)}>确认删除</Button>
-          <Button variant="ghost" isDisabled={busy} onPress={() => setDeleting(null)}>保留记录</Button>
+          <Button variant="ghost" isDisabled={busy} onPress={dismissDelete}>保留记录</Button>
         </Panel>
       )}
       {/* Forms */}
       {showRecordForm && (
-        <GrowthRecordForm
+        <GrowthRecordForm records={records} focusMetric={focusMetric}
           babyId={babyId}
           birthDate={baby.birthDate}
           record={editingRecord}

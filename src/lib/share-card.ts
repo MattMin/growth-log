@@ -4,7 +4,7 @@ import { displayNumber, measurementRows, measurementValue, measures } from './gr
 import type { GrowthRecord } from './types';
 
 // Draw an allowlisted snapshot, independent of the dashboard, photos, dialogs and device size.
-export function drawShareCard(name: string, birthDate: string, records: GrowthRecord[], dark: boolean) {
+export function drawShareCard(name: string, birthDate: string, records: GrowthRecord[], dark: boolean, limited = false) {
   const rows = measurementRows(records);
   const date = rows[0]?.date ?? localDate();
   const metrics = measures.filter(type => rows.some(row => measurementValue(row, type) != null));
@@ -53,12 +53,12 @@ export function drawShareCard(name: string, birthDate: string, records: GrowthRe
   }
   ctx.restore();
   text('★  成长记录', 25, 38, 18, '#ffdf4a', 174);
-  text(date, 285, 38, 17, 'white', 112);
-  const label = Array.from(name);
-  const title = label.length > 12 ? label.slice(0, 12).join('') + '…' : name;
+  text(limited ? date.slice(0, 7) : date, 285, 38, 17, 'white', 112);
+  const label = Array.from(limited ? '' : name);
+  const title = label.length > 12 ? label.slice(0, 12).join('') + '…' : label.join('');
   text(title || '宝宝', 25, 87, 34, edge, 366);
   text(title || '宝宝', 25, 84, 34, 'white', 366);
-  text('最近测量时  ·  ' + calendarAge(birthDate, date), 26, 116, 16, 'white', 365);
+  text('最近测量时  ·  ' + calendarAge(birthDate, date, limited), 26, 116, 16, 'white', 365);
   const colors = { height: '#59e7ad', weight: '#b69bff', headCircumference: '#ffc55b', bmi: '#73d5ff' };
   metrics.forEach((type, i) => {
     const data = rows.flatMap(row => {
@@ -74,7 +74,7 @@ export function drawShareCard(name: string, birthDate: string, records: GrowthRe
     ctx.fill();
     text(getMeasureTypeLabel(type), 50, y + 26, 15, ink, 118);
     text(displayNumber(latest.value, type) + ' ' + getMeasureTypeUnit(type), 49, y + 58, 25, ink, 164);
-    text(latest.date, 50, y + 79, 13, dark ? '#bfd3ef' : '#536486', 150);
+    text(limited ? latest.date.slice(0, 7) : latest.date, 50, y + 79, 13, dark ? '#bfd3ef' : '#536486', 150);
     const values = data.map(item => item.value);
     const first = Date.parse(data[0].date);
     const duration = Date.parse(latest.date) - first;
@@ -82,8 +82,12 @@ export function drawShareCard(name: string, birthDate: string, records: GrowthRe
     const range = Math.max(...values) - min;
     const points = data.map(item => ({
       x: duration ? 226 + 149 * (Date.parse(item.date) - first) / duration : 301,
-      y: y + (range ? 70 - 46 * (item.value - min) / range : 47),
+      y: y + (range ? 62 - 32 * (item.value - min) / range : 47),
     }));
+    if (duration) {
+      text(displayNumber(values[0], type), 215, y + 83, 12, ink, 60);
+      text(displayNumber(latest.value, type), 344, y + 83, 12, ink, 45);
+    }
     ctx.lineWidth = 3;
     ctx.strokeStyle = dark ? colors[type] : '#264d8a';
     ctx.beginPath();
