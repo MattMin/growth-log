@@ -2,25 +2,79 @@
 
 import { Button, Modal, Tabs } from '@heroui/react';
 import { X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type PointerEvent, type ReactNode } from 'react';
 import type { Baby } from '@/lib/types';
 
-export function Panel({ title, children, onClose, busy = false }: {
+// Keep the overlay anchored to the visible area when iOS pans the layout viewport.
+function followViewport(node: HTMLDivElement | null) {
+  const viewport = window.visualViewport;
+  if (!node || !viewport) return;
+  const update = () => {
+    node.style.setProperty('--sheet-top', viewport.offsetTop + 'px');
+    node.style.setProperty('--sheet-height', viewport.height + 'px');
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && node.contains(field)) {
+      field.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  update();
+  viewport.addEventListener('resize', update);
+  viewport.addEventListener('scroll', update);
+  return () => {
+    viewport.removeEventListener('resize', update);
+    viewport.removeEventListener('scroll', update);
+  };
+}
+
+function SheetHandle({ close }: { close: () => void }) {
+  const drag = useRef<{ id: number; start: number; sheet: HTMLElement } | null>(null);
+  function finish(event: PointerEvent<HTMLDivElement>) {
+    const active = drag.current;
+    if (!active || active.id !== event.pointerId) return;
+    drag.current = null;
+    active.sheet.removeAttribute('data-dragging');
+    active.sheet.style.removeProperty('translate');
+    if (event.type === 'pointerup' && event.clientY - active.start >= 80) close();
+  }
+  return (
+    <div aria-hidden className="sheet-handle"
+      onPointerDown={event => {
+        const sheet = event.currentTarget.closest<HTMLElement>('[role="dialog"]');
+        if (!sheet || !event.isPrimary || event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { id: event.pointerId, start: event.clientY, sheet };
+        sheet.dataset.dragging = 'true';
+      }}
+      onPointerMove={event => {
+        const active = drag.current;
+        if (active?.id === event.pointerId) {
+          active.sheet.style.translate = '0 ' + Math.max(0, event.clientY - active.start) + 'px';
+        }
+      }}
+      onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish} />
+  );
+}
+
+export function Panel({ title, children, onClose, busy = false, footer }: {
   title: string;
   children: ReactNode;
   onClose?: () => void;
   busy?: boolean;
+  footer?: ReactNode;
 }) {
+  const close = () => { if (!busy) onClose?.(); };
   return (
-    <Modal.Backdrop isOpen isDismissable={false} isKeyboardDismissDisabled={busy || !onClose}
-      onOpenChange={open => { if (!open && !busy) onClose?.(); }}>
+    <Modal.Backdrop ref={followViewport} isOpen isDismissable={false} isKeyboardDismissDisabled={busy || !onClose}
+      onOpenChange={open => { if (!open) close(); }}>
       <Modal.Container placement="auto">
         <Modal.Dialog>
+          {onClose && <SheetHandle close={close} />}
           <Modal.Header>
             <Modal.Heading>{title}</Modal.Heading>
-            {onClose && <Button isIconOnly variant="ghost" aria-label="关闭" isDisabled={busy} onPress={onClose}><X /></Button>}
+            {onClose && <Button isIconOnly variant="ghost" aria-label="关闭" isDisabled={busy} onPress={close}><X /></Button>}
           </Modal.Header>
           <Modal.Body>{children}</Modal.Body>
+          {footer && <Modal.Footer>{footer}</Modal.Footer>}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

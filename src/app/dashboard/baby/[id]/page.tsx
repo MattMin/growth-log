@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useData, useGrowthRecords } from '@/contexts/DataContext';
 import type { GrowthMetric, GrowthRecord, GrowthStandard } from '@/lib/types';
 import { Button, Chip } from '@heroui/react';
@@ -11,7 +11,7 @@ import GrowthOverview from '@/components/GrowthOverview';
 import ShareOverview from '@/components/ShareOverview';
 import ThemeToggle from '@/components/ThemeToggle';
 import { calendarAge, localDate } from '@/lib/calendar-age';
-import { asMeasure, displayNumber, measurementRows, measurementValue, measures } from '@/lib/growth-view';
+import { displayNumber, measurementRows, measurementValue, measures } from '@/lib/growth-view';
 import { calculateMeasurementAge, calculatePercentile, formatPercentile, getMeasureTypeLabel, getMeasureTypeUnit, AVAILABLE_STANDARDS } from '@/lib/growth-standards';
 import GrowthRecordList from '@/components/GrowthRecordList';
 import GrowthRecordForm from '@/components/GrowthRecordForm';
@@ -20,20 +20,18 @@ import { SyncError, watchResume } from '@/lib/growth-sync';
 import { csvHeaders, duplicateDays } from '@/lib/measurements';
 import CsvImport from '@/components/CsvImport';
 import BabyDetailLoading, { GrowthPlaceholder } from './loading';
+import { useGrowthNavigation } from './useGrowthNavigation';
 
 const EMPTY_RECORDS: GrowthRecord[] = [];
-
-type ViewMode = 'overview' | 'list' | 'chart';
 const RECENT_RECORD_LIMIT = 4;
 
 export default function BabyDetailPage() {
   const params = useParams();
-  const shortcut = asMeasure(useSearchParams().get('measure'));
   const babyId = params.id as string;
-  return <BabyDetail key={babyId} babyId={babyId} shortcut={shortcut} />;
+  return <BabyDetail key={babyId} babyId={babyId} />;
 }
 
-function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMetric }) {
+function BabyDetail({ babyId }: { babyId: string }) {
   const router = useRouter();
   const { babies, getBabyAvatar, refreshBabies, isSupabase, loading: initializing, cloudError, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
 
@@ -43,8 +41,14 @@ function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMet
   const hasRecords = snapshot?.records !== undefined;
   const hasBaby = Boolean(baby);
   const avatarVersion = baby?.version;
-  const [viewMode, setViewMode] = useState<ViewMode>(shortcut ? 'chart' : 'overview');
-  const [recordsExpanded, setRecordsExpanded] = useState(false);
+  const { viewMode, chartType, navigate, recordsExpanded, setRecordsExpanded } =
+    useGrowthNavigation(babyId, hasBaby && hasRecords);
+  const [notice, setNotice] = useState<{ message: string }>();
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(undefined), 2300);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const [ascending, setAscending] = useState(false);
   const [full, setFull] = useState(false);
   const [avatar, setAvatar] = useState<{ id: string; src?: string }>();
@@ -54,7 +58,6 @@ function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMet
   const [editingRecord, setEditingRecord] = useState<GrowthRecord | null>(null);
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [standard, setStandard] = useState<GrowthStandard>('WHO');
-  const [chartType, setChartType] = useState<GrowthMetric>(shortcut ?? 'weight');
   const [showSettings, setShowSettings] = useState(false);
   const overviewRef = useRef<HTMLDivElement>(null);
   const recordsSectionRef = useRef<HTMLElement>(null);
@@ -87,10 +90,32 @@ function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMet
     if (isSupabase) return watchResume(refreshRecords);
   }, [initializing, hasBaby, cloudError, isSupabase, router, refreshRecords]);
 
+  useEffect(() => {
+    // Forward can revisit a closed sheet. Resolve the latest cached row, never a discarded draft.
+    const reopen = ({ state }: PopStateEvent) => {
+      if (state?.recordSheet !== babyId || showRecordForm) return;
+      const row = state.editKey
+        ? records.find(item => (item.id || item.recordName) === state.editKey)
+        : null;
+      if (row === undefined) return;
+      setEditingRecord(row);
+      setShowRecordForm(true);
+    };
+    window.addEventListener('popstate', reopen);
+    return () => window.removeEventListener('popstate', reopen);
+  }, [babyId, records, showRecordForm]);
+
+  const closeRecord = () => {
+    setShowRecordForm(false);
+    setEditingRecord(null);
+    if (history.state?.recordSheet === babyId) history.back();
+  };
+
   const handleSaveRecord = async (record: GrowthRecord) => {
     try {
       if (editingRecord) await updateGrowthRecord(record, editingRecord);
       else await addGrowthRecord(record);
+      setNotice({ message: editingRecord ? '记录已更新' : '记录已添加' });
     } catch (error) {
       if (error instanceof SyncError && error.reason === 'conflict') {
         if (!confirm('这条记录已被修改或删除，本次未覆盖。确定关闭草稿并重新加载？取消可保留输入以便核对。')) return;
@@ -99,8 +124,7 @@ function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMet
         return;
       }
     }
-    setShowRecordForm(false);
-    setEditingRecord(null);
+    closeRecord();
     refreshRecords();
   };
 
@@ -109,8 +133,8 @@ function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMet
     setBusy(true);
     try {
       await removeGrowthRecord(record);
-      setShowRecordForm(false);
-      setEditingRecord(null);
+      setNotice({ message: '记录已删除' });
+      closeRecord();
     } catch (error) {
       alert(error instanceof SyncError ? error.message : '删除失败，请检查网络和编辑权限。');
       return;
@@ -174,15 +198,7 @@ function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMet
       <Button variant="ghost" onPress={handleCsvExport} isDisabled={!records.length}><Download />导出</Button>
     </div>
   );
-  const navigate = (view: ViewMode) => {
-    setRecordsExpanded(false);
-    setViewMode(view);
-    window.scrollTo(0, 0);
-  };
-  const changeMeasure = (type: GrowthMetric) => {
-    setRecordsExpanded(false);
-    setChartType(type);
-  };
+  const changeMeasure = (type: GrowthMetric) => navigate(viewMode, type);
   const toggleRecords = () => {
     const section = recordsSectionRef.current;
     if (showAllChartRecords && section && section.getBoundingClientRect().top < 0) {
@@ -190,29 +206,27 @@ function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMet
     }
     setRecordsExpanded(!showAllChartRecords);
   };
-  const returnToOverview = () => {
-    navigate('overview');
-    if (shortcut) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('measure');
-      window.history.replaceState(null, '', url);
-    }
-  };
   const listRecords = () => {
-    // A baby may have only one measurement type, e.g. after a partial CSV import.
-    if (!records.some(row => measurementValue(row, chartType) != null)) {
-      const available = measures.find(type => records.some(row => measurementValue(row, type) != null));
-      if (available) setChartType(available);
-    }
-    navigate('list');
+    const available = [chartType, ...measures].find(type => records.some(row => measurementValue(row, type) != null));
+    navigate('list', available);
   };
-  const add = () => { setEditingRecord(null); setShowRecordForm(true); };
-  const edit = (row: GrowthRecord) => { setEditingRecord(row); setShowRecordForm(true); };
+  const edit = (row: GrowthRecord | null) => {
+    // Back dismisses the sheet first. Keep drafts and measurements out of history.
+    if (history.state?.recordSheet !== babyId) {
+      history.pushState({ ...history.state, recordSheet: babyId, editKey: row?.id || row?.recordName }, '');
+    }
+    setEditingRecord(row);
+    setShowRecordForm(true);
+  };
+  const add = () => edit(null);
 
   return (
     <div className={viewMode} ref={overview ? overviewRef : undefined}>
+      <div className="record-notice" role="status" aria-atomic="true" data-html2canvas-ignore>
+        {notice && <span>{notice.message}</span>}
+      </div>
       <header className="player">
-        {!overview && <Button isIconOnly variant="ghost" aria-label="返回成长概览" onPress={returnToOverview}><ChevronLeft /></Button>}
+        {!overview && <Button isIconOnly variant="ghost" aria-label="返回成长概览" onPress={() => navigate('overview')}><ChevronLeft /></Button>}
         <button className="baby-link" aria-label="我的宝宝" onClick={() => router.push('/dashboard')}>
           <Portrait gender={baby.gender} avatar={baby.avatar ?? (avatar?.id === baby.id ? avatar?.src : undefined)} size={overview ? 58 : 42} />
           <span><b>{baby.name}<ChevronDown size={18} /></b>{calendarAge(baby.birthDate, localDate())}</span>
@@ -249,7 +263,7 @@ function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMet
         </>
       ) : overview ? (
         <GrowthOverview records={records} percentile={percentile} onAdd={add} onEdit={edit}
-          onChart={type => { setChartType(type); navigate('chart'); }} onList={listRecords} />
+          onChart={type => navigate('chart', type)} onList={listRecords} />
       ) : (
         <>
           <Options label="测量项目" items={measures} value={chartType} onChange={changeMeasure} describe={getMeasureTypeLabel} />
@@ -322,7 +336,9 @@ function BabyDetail({ babyId, shortcut }: { babyId: string; shortcut?: GrowthMet
           record={editingRecord}
           onSave={handleSaveRecord}
           onDelete={editingRecord ? () => setDeleting(editingRecord) : undefined}
-          onCancel={() => { setShowRecordForm(false); setEditingRecord(null); }}
+          onCancel={closeRecord}
+          deleting={Boolean(deleting)}
+          onKeep={() => { if (!busy) setDeleting(null); }}
         />
       )}
 
