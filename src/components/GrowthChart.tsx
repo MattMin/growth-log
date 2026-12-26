@@ -3,7 +3,8 @@
 import { useTheme } from '@/contexts/ThemeContext';
 import { useMemo } from 'react';
 import { Button } from '@heroui/react';
-import { Expand, Shrink } from 'lucide-react';
+import { crosshair, useChartExplorer } from './useChartExplorer';
+import { ChevronLeft, ChevronRight, Expand, RotateCcw, Shrink, ZoomIn } from 'lucide-react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -11,7 +12,6 @@ import {
   PointElement,
   LineElement,
   Title,
-  Tooltip,
   Legend,
   Filler,
   type ChartData,
@@ -22,7 +22,7 @@ import type { GrowthMetric, GrowthRecord, GrowthStandard } from '@/lib/types';
 import { calculateMeasurementAge, calculatePercentile, formatPercentile, getPercentileData, getPercentileLabel, percentileKeys, getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
 import { displayNumber, measurementValue } from '@/lib/growth-view';
 
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler);
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Legend, Filler);
 
 interface GrowthChartProps {
   records: GrowthRecord[];
@@ -40,10 +40,11 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
   const dark = theme === 'dark';
   const ink = dark ? '#c4dafa' : '#445578';
   const measurement = dark ? '#53e8ce' : '#0062c9';
-  const babyPoints = useMemo(() => records.flatMap(record => {
+  const babyPoints = useMemo(() => records.flatMap((record, position) => {
     const x = calculateMeasurementAge(birthDate, record.date, measureType);
     const y = measurementValue(record, measureType);
-    return Number.isFinite(x) && y != null && Number.isFinite(y) && y > 0 ? [{ x, y }] : [];
+    if (!Number.isFinite(x) || y == null || !Number.isFinite(y) || y <= 0) return [];
+    return [{ x, y, date: record.date, key: record.id || record.recordName || String(position) }];
   }).sort((a, b) => a.x - b.x), [records, birthDate, measureType]);
 
   const percentileData = useMemo(() => getPercentileData(
@@ -55,63 +56,68 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
   const lastMonth = months[months.length - 1];
   const maxDataMonth = babyPoints.length ? babyPoints[babyPoints.length - 1].x : 12;
   const xAxisMax = full ? Math.max(maxDataMonth, lastMonth) : maxDataMonth + 2;
+  const { selected, view, index, handlers, chart, step, zoomed, canZoom, zoom, reset } =
+    useChartExplorer(babyPoints, xAxisMax);
   const showReference = full || maxDataMonth >= firstMonth;
 
-  // Percentile band colors (light shading)
-  const bandColors = [
-    'rgba(156, 163, 175, 0.08)', // P1-P3
-    'rgba(156, 163, 175, 0.12)', // P3-P15
-    'rgba(156, 163, 175, 0.18)', // P15-P50
-    'rgba(156, 163, 175, 0.18)', // P50-P85
-    'rgba(156, 163, 175, 0.12)', // P85-P97
-    'rgba(156, 163, 175, 0.08)', // P97-P99
-  ];
+  // Dragging the cursor should only redraw the crosshair, not rebuild every LMS series.
+  const chartData = useMemo<ChartData<'line'>>(() => {
+    // Percentile band colors (light shading)
+    const bandColors = [
+      'rgba(156, 163, 175, 0.08)', // P1-P3
+      'rgba(156, 163, 175, 0.12)', // P3-P15
+      'rgba(156, 163, 175, 0.18)', // P15-P50
+      'rgba(156, 163, 175, 0.18)', // P50-P85
+      'rgba(156, 163, 175, 0.12)', // P85-P97
+      'rgba(156, 163, 175, 0.08)', // P97-P99
+    ];
 
-  const percentileLineStyles: Record<string, { color: string; width: number; dash: number[] }> = {
-    P1:  { color: 'rgba(156, 163, 175, 0.3)', width: 1, dash: [4, 4] },
-    P3:  { color: 'rgba(156, 163, 175, 0.5)', width: 1, dash: [4, 4] },
-    P15: { color: 'rgba(156, 163, 175, 0.6)', width: 1, dash: [] },
-    P50: { color: dark ? '#f1cd66' : '#947338', width: 2, dash: [5, 3] },
-    P85: { color: 'rgba(156, 163, 175, 0.6)', width: 1, dash: [] },
-    P97: { color: 'rgba(156, 163, 175, 0.5)', width: 1, dash: [4, 4] },
-    P99: { color: 'rgba(156, 163, 175, 0.3)', width: 1, dash: [4, 4] },
-  };
+    const percentileLineStyles: Record<string, { color: string; width: number; dash: number[] }> = {
+      P1:  { color: 'rgba(156, 163, 175, 0.3)', width: 1, dash: [4, 4] },
+      P3:  { color: 'rgba(156, 163, 175, 0.5)', width: 1, dash: [4, 4] },
+      P15: { color: 'rgba(156, 163, 175, 0.6)', width: 1, dash: [] },
+      P50: { color: dark ? '#f1cd66' : '#947338', width: 2, dash: [5, 3] },
+      P85: { color: 'rgba(156, 163, 175, 0.6)', width: 1, dash: [] },
+      P97: { color: 'rgba(156, 163, 175, 0.5)', width: 1, dash: [4, 4] },
+      P99: { color: 'rgba(156, 163, 175, 0.3)', width: 1, dash: [4, 4] },
+    };
 
-  const datasets: ChartData<'line'>['datasets'] = [];
+    const datasets: ChartData<'line'>['datasets'] = [];
 
-  // Add percentile lines
-  (showReference ? percentileKeys : []).forEach((key, index) => {
-    const style = percentileLineStyles[key];
-    datasets.push({
-      label: getPercentileLabel(key),
-      data: months.map((m, idx) => ({ x: m, y: percentileData[key][idx] })),
-      borderColor: style.color,
-      borderWidth: style.width,
-      borderDash: style.dash,
-      pointRadius: 0,
-      fill: index === 0 ? false : '-1',
-      backgroundColor: bandColors[index - 1],
-      tension: 0,
+    // Add percentile lines
+    (showReference ? percentileKeys : []).forEach((key, index) => {
+      const style = percentileLineStyles[key];
+      datasets.push({
+        label: getPercentileLabel(key),
+        data: months.map((m, idx) => ({ x: m, y: percentileData[key][idx] })),
+        borderColor: style.color,
+        borderWidth: style.width,
+        borderDash: style.dash,
+        pointRadius: 0,
+        fill: index === 0 ? false : '-1',
+        backgroundColor: bandColors[index - 1],
+        tension: 0,
+      });
     });
-  });
 
-  // Add baby's data line
-  datasets.push({
-    label: babyName,
-    data: babyPoints,
-    borderColor: measurement,
-    backgroundColor: measurement,
-    borderWidth: 2.5,
-    pointRadius: 4,
-    pointBackgroundColor: 'white',
-    pointBorderColor: measurement,
-    pointBorderWidth: 2,
-    fill: false,
-    tension: 0,
-    order: -1, // Draw on top
-  });
+    // Add baby's data line
+    datasets.push({
+      label: babyName,
+      data: babyPoints,
+      borderColor: measurement,
+      backgroundColor: measurement,
+      borderWidth: 2.5,
+      pointRadius: 4,
+      pointBackgroundColor: 'white',
+      pointBorderColor: measurement,
+      pointBorderWidth: 2,
+      fill: false,
+      tension: 0,
+      order: -1, // Draw on top
+    });
 
-  const chartData: ChartData<'line'> = { datasets };
+    return { datasets };
+  }, [babyName, babyPoints, dark, measurement, months, percentileData, showReference]);
 
   const unit = getMeasureTypeUnit(measureType);
 
@@ -153,7 +159,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
       const gap = Math.min(13, chartArea.height / Math.max(labels.length, 1));
       let next = chartArea.top + gap / 2;
       ctx.save();
-      ctx.font = '10px sans-serif';
+      ctx.font = 'bold 11px sans-serif';
       ctx.fillStyle = ink;
       ctx.strokeStyle = ink;
       ctx.lineWidth = 0.6;
@@ -173,17 +179,15 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
     },
   };
 
-  const options: ChartOptions<'line'> = {
+  const options = useMemo<ChartOptions<'line'>>(() => ({
     responsive: true,
+    animation: false,
+    events: [],
     maintainAspectRatio: false,
     layout: {
       padding: {
-        right: 39,
+        right: 43,
       },
-    },
-    interaction: {
-      mode: 'nearest',
-      intersect: false,
     },
     scales: {
       x: {
@@ -193,10 +197,14 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
           text: '年龄 (月)',
           color: ink,
         },
-        min: 0,
-        max: xAxisMax,
+        min: view.min,
+        max: view.max,
         ticks: {
-          maxTicksLimit: 8,
+          maxTicksLimit: 6,
+          maxRotation: 0,
+          includeBounds: false,
+          font: { size: 12, weight: 'bold' },
+          callback: value => String(Number(Number(value).toFixed(2))),
           color: ink,
         },
         grid: {
@@ -210,6 +218,7 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
           color: ink,
         },
         ticks: {
+          maxTicksLimit: 6,
           color: ink,
         },
         grid: {
@@ -221,22 +230,10 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
       legend: {
         display: false,
       },
-      tooltip: {
-        callbacks: {
-          label: (ctx) => {
-            if (ctx.dataset.order === -1) {
-              const { x, y } = ctx.parsed;
-              const label = `${babyName}: ${measureType === 'bmi' ? displayNumber(y ?? undefined, measureType) : y} ${unit} (${(x ?? 0).toFixed(1)} 月)`;
-              if (measureType !== 'bmi' || x == null || y == null) return label;
-              const p = calculatePercentile(y, x, measureType, gender, standard);
-              return p == null ? label : `${label} · ${formatPercentile(p)}`;
-            }
-            return `${ctx.dataset.label}: ${ctx.parsed.y?.toFixed(2)} ${unit}`;
-          },
-        },
-      },
+      tooltip: { enabled: false },
     },
-  };
+  }), [ink, unit, view.min, view.max]);
+  const rank = selected && calculatePercentile(selected.y, selected.x, measureType, gender, standard);
 
   return (
     <div className="w-full">
@@ -246,11 +243,38 @@ export default function GrowthChart({ records, birthDate, gender, standard, meas
           {full ? <Shrink /> : <Expand />}
         </Button>
       </div>
-      <div className="plot">
-        <Line key={theme} data={chartData} options={options} plugins={[rightLabelPlugin]}
+      <div className="plot" {...handlers} onContextMenu={event => event.preventDefault()}>
+        <Line ref={chart} key={theme} data={chartData} options={options} plugins={[rightLabelPlugin, crosshair]}
           aria-label={babyName + ' · ' + getMeasureTypeLabel(measureType) + '生长曲线'} />
       </div>
-      <small>
+      <div className="plot-tools" role="group" aria-label="浏览测量点"
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            step(event.key === 'ArrowLeft' ? -1 : 1);
+          }
+          if (event.key === 'Escape') reset();
+        }}>
+        <Button isIconOnly variant="ghost" aria-label="上一条测量" isDisabled={!babyPoints.length || index === 0}
+          onPress={() => step(-1)}><ChevronLeft /></Button>
+        <output aria-live="polite">
+          {selected ? <>
+            <small>{selected.date} · {selected.x.toFixed(1)} 月</small>
+            <b>{displayNumber(selected.y, measureType)} {unit}</b>
+            {rank != null && ' · ' + formatPercentile(rank)}
+          </> : !babyPoints.length ? '暂无测量点' : <>
+            <b>长按查看数据</b>
+            <small>{zoomed ? '左右滑动平移' : '双指缩放时间轴'}</small>
+          </>}
+        </output>
+        <Button isIconOnly variant="ghost" aria-label="下一条测量" isDisabled={!babyPoints.length || index === babyPoints.length - 1}
+          onPress={() => step(1)}><ChevronRight /></Button>
+        <Button isIconOnly variant="ghost" aria-label="放大时间轴" isDisabled={!canZoom}
+          onPress={zoom}><ZoomIn /></Button>
+        <Button isIconOnly variant="ghost" aria-label="重置视图" isDisabled={!zoomed && !selected}
+          onPress={reset}><RotateCcw /></Button>
+      </div>
+      <small className="reference-note">
         {standard} 参考范围 {firstMonth}–{lastMonth} 月龄
         {(measureType === 'height' || (measureType === 'bmi' && standard === 'WHO')) &&
           ' · 24 月龄前按卧位身长，此后按站立身高'}

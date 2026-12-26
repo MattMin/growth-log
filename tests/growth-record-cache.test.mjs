@@ -75,3 +75,23 @@ test('a forced read for CSV validation bypasses the cache and earlier reads', as
   await assert.rejects(earlier, /已失效/);
   assert.deepEqual(cache.snapshot(babyId), { records: [updated] });
 });
+
+test('read time tracks only successful current reads and is cleared on eviction', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100 });
+  const cache = new GrowthRecordCache();
+  await cache.read(babyId, async () => [record]);
+  const response = Promise.withResolvers();
+  const pending = cache.read(babyId, () => response.promise);
+  t.mock.timers.tick(3001);
+  assert.equal(cache.snapshot(babyId).slow, true);
+  assert.equal(cache.lastReadAt(babyId), 100);
+  response.reject(new Error('offline'));
+  await assert.rejects(pending);
+  assert.equal(cache.snapshot(babyId).slow, undefined);
+  assert.equal(cache.lastReadAt(babyId), 100);
+  await cache.read(babyId, async () => []);
+  assert.equal(cache.lastReadAt(babyId), 3101);
+  assert.equal(cache.lastReadAt('another'), undefined);
+  cache.delete(babyId);
+  assert.equal(cache.lastReadAt(babyId), undefined);
+});

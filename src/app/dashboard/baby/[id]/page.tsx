@@ -33,10 +33,11 @@ export default function BabyDetailPage() {
 
 function BabyDetail({ babyId }: { babyId: string }) {
   const router = useRouter();
-  const { babies, getBabyAvatar, refreshBabies, isSupabase, loading: initializing, cloudError, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
+  const { babies, growthRecords, getBabyAvatar, refreshBabies, isSupabase, loading: initializing, cloudError, getGrowthRecords, addGrowthRecord, updateGrowthRecord, removeGrowthRecord } = useData();
 
   const baby = babies.find(b => (b.id || b.recordName) === babyId);
   const snapshot = useGrowthRecords(babyId);
+  const lastRead = growthRecords.lastReadAt(babyId);
   const records = snapshot?.records ?? EMPTY_RECORDS;
   const hasRecords = snapshot?.records !== undefined;
   const hasBaby = Boolean(baby);
@@ -59,7 +60,6 @@ function BabyDetail({ babyId }: { babyId: string }) {
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [standard, setStandard] = useState<GrowthStandard>('WHO');
   const [showSettings, setShowSettings] = useState(false);
-  const overviewRef = useRef<HTMLDivElement>(null);
   const recordsSectionRef = useRef<HTMLElement>(null);
 
   const cloudBabyId = baby?.id;
@@ -186,8 +186,19 @@ function BabyDetail({ babyId }: { babyId: string }) {
   const showAllChartRecords = canExpandRecords && recordsExpanded;
   const latest = rows[0];
   const sex = baby.gender === 'male' ? '男孩' : '女孩';
+  const beforeCdcBmi = (row: GrowthRecord) => standard === 'CDC' &&
+    calculateMeasurementAge(baby.birthDate, row.date, 'bmi') < 24;
+  const showBmiHelp = (overview || chartType === 'bmi') && records.some(row =>
+    measurementValue(row, 'bmi') != null && beforeCdcBmi(row));
+  const bmiHelp = showBmiHelp && (
+    <div className="bmi-help">
+      <span>CDC 的 BMI 参考值从 24 月龄开始。此前仅显示实测身高、体重计算的 BMI。</span>
+      <Button variant="secondary" onPress={() => setStandard('WHO')}>切换 WHO</Button>
+    </div>
+  );
   const percentile = (row: GrowthRecord, type: GrowthMetric) => {
     const value = measurementValue(row, type);
+    if (type === 'bmi' && beforeCdcBmi(row)) return '未满 2 岁';
     if (value == null) return '—';
     return formatPercentile(calculatePercentile(value, calculateMeasurementAge(baby.birthDate, row.date, type), type, baby.gender, standard));
   };
@@ -221,7 +232,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
   const add = () => edit(null);
 
   return (
-    <div className={viewMode} ref={overview ? overviewRef : undefined}>
+    <div className={viewMode}>
       <div className="record-notice" role="status" aria-atomic="true" data-html2canvas-ignore>
         {notice && <span>{notice.message}</span>}
       </div>
@@ -232,7 +243,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
           <span><b>{baby.name}<ChevronDown size={18} /></b>{calendarAge(baby.birthDate, localDate())}</span>
         </button>
         {!overview && <Button className="miniAdd" isIconOnly aria-label="新增记录" onPress={add}><Plus /></Button>}
-        {overview && <ShareOverview overviewRef={overviewRef} disabled={!hasRecords} />}
+        {overview && <ShareOverview name={baby.name} birthDate={baby.birthDate} records={records} disabled={!hasRecords} />}
         <Button isIconOnly variant="ghost" aria-label="选项" onPress={() => setShowSettings(true)}><Settings /></Button>
       </header>
       {duplicates.length > 0 && (
@@ -255,7 +266,9 @@ function BabyDetail({ babyId }: { babyId: string }) {
       )}
 
       {overview && <div className="hero"><h1>成长概览</h1><Star className="star" fill="#ffda3a" strokeWidth={2.6} /></div>}
+      {snapshot?.slow && <div className="network-note" role="status">读取较慢，正在等待最新记录…</div>}
       {recordError}
+      {overview && bmiHelp}
       {!hasRecords ? (
         <>
           {!overview && <Options label="测量项目" items={measures} value={chartType} onChange={changeMeasure} describe={getMeasureTypeLabel} />}
@@ -280,7 +293,8 @@ function BabyDetail({ babyId }: { babyId: string }) {
                   </div>
                   <div className="std">{standards}</div>
                 </div>
-                <GrowthChart records={records} birthDate={baby.birthDate} gender={baby.gender} standard={standard}
+                {bmiHelp}
+                <GrowthChart key={chartType + standard + full} records={records} birthDate={baby.birthDate} gender={baby.gender} standard={standard}
                   measureType={chartType} babyName={baby.name} full={full} onToggleRange={() => setFull(value => !value)} />
               </section>
             ) : (
@@ -304,6 +318,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
               ) : <div className="between my-3"><small>
                 {standard} · {sex}百分位{chartType === 'bmi' && standard === 'CDC' && '（2 岁起）'}
               </small>{csv}</div>}
+              {!chart && bmiHelp}
               <div id="growth-records">
                 <GrowthRecordList rows={chart && !showAllChartRecords ? rows.slice(0, RECENT_RECORD_LIMIT) : rows}
                   type={chartType} percentile={percentile} onEdit={edit} />
@@ -315,6 +330,9 @@ function BabyDetail({ babyId }: { babyId: string }) {
       {showSettings && (
         <Panel title="选项" onClose={() => setShowSettings(false)}>
           <div className="between"><div><h2>{baby.name}</h2><small>{sex} · 出生于 {baby.birthDate}</small></div><ThemeToggle /></div>
+          <small>{isSupabase ? '云端' : '本机'}记录 · {lastRead
+            ? '上次读取 ' + new Date(lastRead).toLocaleString('zh-CN', { hour12: false })
+            : '尚未读取成功'}</small>
           <h3>生长标准</h3>
           {standards}
           <div className="between"><h3>CSV 数据</h3>{csv}</div>

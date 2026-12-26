@@ -23,5 +23,9 @@
   ],
   "theme_color": "#246ee8",
   "background_color": "#17358a",
-  "display": "standalone"
+  "display": "standalone",
+  "id": "/",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "lang": "zh-CN"
 }
