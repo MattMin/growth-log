@@ -127,6 +127,21 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [refreshBabies, isSupabase]);
 
   useEffect(() => {
+    if (isSupabase) return;
+    const syncProfiles = (event: StorageEvent) => {
+      if (event.key !== 'growth-log-babies' && event.key !== null) return;
+      const remaining = new Set(getLocalBabies().map(baby => baby.id || baby.recordName));
+      for (const baby of babies) {
+        const id = baby.id || baby.recordName;
+        if (id && !remaining.has(id)) growthRecords.delete(id);
+      }
+      void refreshBabies();
+    };
+    window.addEventListener('storage', syncProfiles);
+    return () => window.removeEventListener('storage', syncProfiles);
+  }, [babies, refreshBabies, isSupabase, growthRecords]);
+
+  useEffect(() => {
     if (!userId) return;
     const sb = getSupabase();
     if (!sb) return;
@@ -167,7 +182,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const { data, error } = await sb.rpc('create_baby', { profile: profileFields(baby) });
       if (error || !data) throw new Error('创建失败');
       saved = { ...baby, id: data, role: 'owner' };
-    } else saved = saveLocalBaby(baby);
+    } else saved = await localWrite(() => saveLocalBaby(baby));
     if (uid === identity.current) {
       publishBaby(saved);
       if (sb) void refreshBabies();
@@ -193,7 +208,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const patch = changedFields(profileFields(baby), profileFields(original));
       const result = await write(sb, 'profile', original.id, undefined, original.version, patch);
       saved = { ...baby, ...result };
-    } else saved = saveLocalBaby(baby);
+    } else saved = await localWrite(() => {
+      if (!original.recordName || baby.recordName !== original.recordName) throw new SyncError('conflict');
+      requireLocalBaby(original.recordName);
+      return saveLocalBaby(baby);
+    });
     const current = saved.id ? authorized.current.get(saved.id) : undefined;
     if (!sb || (uid === identity.current && current?.role === 'owner' && (current.version ?? 0) <= (saved.version ?? 0)
       && !hiddenBabies(uid).includes(saved.id!))) {
@@ -208,7 +227,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setHidden(userId, id, true);
       const baby = authorized.current.get(id);
       if (baby) setHiddenBabies(current => [...current.filter(item => item.id !== id), baby]);
-    } else deleteLocalBaby(id);
+    } else await localWrite(() => deleteLocalBaby(id));
     growthRecords.delete(id);
     avatarCache.current.delete(id);
     setBabies(current => current.filter(baby => (baby.id ?? baby.recordName) !== id));
@@ -258,7 +277,35 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   // All babies share one localStorage array. Serialize the read/check/write across tabs.
   async function localWrite<T>(write: () => T): Promise<T> {
-    return navigator.locks ? navigator.locks.request('growth-log-records', write) : write();
+    if (navigator.locks) return navigator.locks.request('growth-log-records', write);
+    // Overlapping readwrite transactions on one empty store serialize across tabs.
+    // Never copy profiles or measurements to IndexedDB.
+    return new Promise<T>((resolve, reject) => {
+      const request = indexedDB.open('growth-log-coordination', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('mutex');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction('mutex', 'readwrite');
+          const gate = tx.objectStore('mutex').get('records');
+          gate.onsuccess = () => {
+            try { resolve(write()); } catch (error) { reject(error); }
+          };
+          tx.onabort = () => reject(tx.error);
+        } catch (error) {
+          reject(error);
+        } finally {
+          db.close();
+        }
+      };
+    });
+  }
+
+  function requireLocalBaby(id: string) {
+    if (!getLocalBabies().some(baby => (baby.id || baby.recordName) === id)) {
+      throw new SyncError('conflict');
+    }
   }
 
   // Don't recreate a measurement deleted elsewhere or overwrite a newer local edit.
@@ -274,6 +321,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const updateCache = growthRecords.prepareUpdate(record.babyId);
     if (!sb) {
       return localWrite(() => {
+        requireLocalBaby(record.babyId);
         if (original) checkLocalOriginal(original);
         const saved = saveLocalGrowthRecord(record);
         updateCache(() => getLocalGrowthRecords(record.babyId));

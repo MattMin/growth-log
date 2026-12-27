@@ -81,8 +81,29 @@ function BabyDetail({ babyId }: { babyId: string }) {
   const [editingRecord, setEditingRecord] = useState<GrowthRecord | null>(null);
   const [showCsvImport, setShowCsvImport] = useState(false);
   const params = useSearchParams();
-  const [standard, setStandard] = useState<GrowthStandard>(params.get('standard') === 'CDC' ? 'CDC' : 'WHO');
+  const standard = params.get('standard') === 'CDC' ? 'CDC' : 'WHO';
+  function setStandard(next: GrowthStandard) {
+    const url = new URL(location.href);
+    if (next === 'CDC') url.searchParams.set('standard', next);
+    else url.searchParams.delete('standard');
+    history.replaceState({ growth: history.state?.growth }, '', url);
+  }
+
   const [switching, setSwitching] = useState(false);
+  function openSwitcher() {
+    history.pushState({ ...history.state, switchSheet: babyId }, '');
+    setSwitching(true);
+  }
+  function closeSwitcher() {
+    setSwitching(false);
+    if (history.state?.switchSheet === babyId) history.back();
+  }
+  useEffect(() => {
+    const sync = () => setSwitching(history.state?.switchSheet === babyId);
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, [babyId]);
   const [focusMetric, setFocusMetric] = useState<GrowthMetric>();
   const [showSettings, setShowSettings] = useState(false);
   const recordsSectionRef = useRef<HTMLElement>(null);
@@ -269,7 +290,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
       </div>
       <header className="player">
         {!overview && <Button isIconOnly variant="ghost" aria-label="返回成长概览" onPress={() => navigate('overview')}><ChevronLeft /></Button>}
-        <button className="baby-link" aria-label="我的宝宝" onClick={() => setSwitching(true)}>
+        <button className="baby-link" aria-label="我的宝宝" onClick={openSwitcher}>
           <Portrait gender={baby.gender} avatar={baby.avatar ?? (avatar?.id === baby.id ? avatar?.src : undefined)} size={overview ? 58 : 42} />
           <span><b>{baby.name}<ChevronDown size={18} /></b>{calendarAge(baby.birthDate, localDate())}</span>
         </button>
@@ -288,7 +309,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
                 <div key={row.id || row.recordName} className="flex flex-wrap items-center gap-3 py-2 text-xs">
                   <span className="flex-1">体重 {row.weight ?? '—'} kg · 身高 {row.height ?? '—'} cm · 头围 {row.headCircumference ?? '—'} cm</span>
                   <button onClick={() => edit(row)}>编辑</button>
-                  <button className="text-red-500" onClick={() => setDeleting(row)}>删除</button>
+                  <button className="text-red-500" onClick={() => askDelete(row)}>删除</button>
                 </div>
               ))}
             </div>
@@ -359,16 +380,15 @@ function BabyDetail({ babyId }: { babyId: string }) {
         </>
       )}
       {switching && (
-        <Panel title="切换宝宝" onClose={() => setSwitching(false)}>
+        <Panel title="切换宝宝" onClose={closeSwitcher}>
           {babies.map(item => {
             const id = item.id || item.recordName;
             if (!id) return null;
             return <button className="row switch-baby" key={id} aria-current={id === babyId}
               onClick={() => {
-                setSwitching(false);
-                if (id === babyId) return;
+                if (id === babyId) return closeSwitcher();
                 const query = overview ? '' : (chart ? '?measure=' : '?view=list&measure=') + chartType;
-                router.push('/dashboard/baby/' + encodeURIComponent(id) + query +
+                router.replace('/dashboard/baby/' + encodeURIComponent(id) + query +
                   (standard === 'CDC' ? (query ? '&' : '?') + 'standard=CDC' : ''));
               }}>
               <Portrait gender={item.gender} avatar={item.avatar} size={40} />
@@ -376,8 +396,8 @@ function BabyDetail({ babyId }: { babyId: string }) {
               {id === babyId && <span aria-label="当前宝宝">✓</span>}
             </button>;
           })}
-          <Button onPress={() => router.push('/dashboard?add=1')}><Plus />添加宝宝</Button>
-          <Button variant="secondary" onPress={() => router.push('/dashboard')}>管理宝宝</Button>
+          <Button onPress={() => router.replace('/dashboard?add=1')}><Plus />添加宝宝</Button>
+          <Button variant="secondary" onPress={() => router.replace('/dashboard')}>管理宝宝</Button>
         </Panel>
       )}
       {showSettings && (
