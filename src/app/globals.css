@@ -1271,7 +1271,9 @@ header {
 .switch-baby[aria-current="true"] { color: var(--blue); }
 
 /* Keep the row in place when showing its actions. */
-.record-wrap { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+.record-wrap { position: relative; overflow: hidden; }
+.chart .record-wrap { border-bottom: 1px solid var(--line); }
+.list .record-wrap:first-child { border-top: 1px solid var(--line); }
 .record-wrap .stat[aria-expanded="true"] { padding-right: 146px; font-size: 12px; }
 .record-wrap .stat[aria-expanded="true"] :is(svg, .percent) { display: none; }
 .record-wrap .stat[aria-expanded="true"] strong { font-size: 14px; }
