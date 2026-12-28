@@ -31,6 +31,15 @@ export function cloudRecord(row: {
   };
 }
 
+// Editing or completing an older measurement must not make it the newest entry.
+export function mergeSavedRecord(records: GrowthRecord[], saved: GrowthRecord & { id: string }) {
+  const index = records.findIndex(row => row.id === saved.id);
+  if (index < 0) return [...records, saved];
+  const next = records.slice();
+  next[index] = saved;
+  return next;
+}
+
 export function recordFields(record: GrowthRecord): Fields {
   return {
     date: record.date, weight: record.weight ?? null, height: record.height ?? null,

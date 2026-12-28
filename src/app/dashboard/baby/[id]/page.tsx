@@ -89,6 +89,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
     history.replaceState({ growth: history.state?.growth }, '', url);
   }
 
+  const chartRef = useRef<{ highlight: (key: string) => void }>(null);
   const [selectedKey, setSelectedKey] = useState<string>();
   const [help, setHelp] = useState<GrowthMetric>();
   const explain = (type: GrowthMetric) => {
@@ -174,9 +175,10 @@ function BabyDetail({ babyId }: { babyId: string }) {
   const handleSaveRecord = async (record: GrowthRecord, supplemental?: GrowthRecord) => {
     const original = editingRecord ?? supplemental;
     try {
-      if (original) await updateGrowthRecord(record, original);
-      else await addGrowthRecord(record);
-      setNotice({ message: original ? '记录已更新' : '记录已添加' });
+      const saved = original ? await updateGrowthRecord(record, original) : await addGrowthRecord(record);
+      const key = saved.id || saved.recordName;
+      if (key && measurementValue(saved, chartType) != null) chartRef.current?.highlight(key);
+      setNotice({ message: supplemental ? '记录已补充' : original ? '记录已更新' : '记录已添加' });
     } catch (error) {
       if (error instanceof SyncError && error.reason === 'conflict') {
         if (!confirm('这条记录已被修改或删除，本次未覆盖。确定关闭草稿并重新加载？取消可保留输入以便核对。')) return false;
@@ -347,7 +349,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
           {!snapshot?.failed && <GrowthPlaceholder />}
         </>
       ) : overview ? (
-        <GrowthOverview explain={explain} records={records} percentile={percentile} onAdd={type => edit(null, type)} onEdit={edit}
+        <GrowthOverview records={records} percentile={percentile} onAdd={type => edit(null, type)} onEdit={edit}
           onChart={type => navigate('chart', type)} onList={listRecords} />
       ) : (
         <>
@@ -367,7 +369,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
                   <div className="std">{standards}</div>
                 </div>
                 {bmiHelp}
-                <GrowthChart onSelection={setSelectedKey} key={chartType + standard + full} records={records} birthDate={baby.birthDate} gender={baby.gender} standard={standard}
+                <GrowthChart ref={chartRef} onSelection={setSelectedKey} key={chartType + standard + full} records={records} birthDate={baby.birthDate} gender={baby.gender} standard={standard}
                   measureType={chartType} babyName={baby.name} full={full} onToggleRange={() => setFull(value => !value)} />
               </section>
             ) : (
@@ -451,17 +453,9 @@ function BabyDetail({ babyId }: { babyId: string }) {
         </Panel>
       )}
       {deleting && (
-        <Panel title="删除整条记录" busy={busy} onClose={dismissDelete}>
-          <p>确定删除 {deleting.date} 的整条记录（包括所有测量值）吗？</p>
-          <p className="measure-review">{measurementSummary(deleting)}</p>
-          {!overview && !showRecordForm && chartType !== 'bmi' && deleting[chartType] != null &&
-            [deleting.height, deleting.weight, deleting.headCircumference].filter(v => v != null).length > 1 &&
-            <Button variant="secondary" isDisabled={busy} onPress={() => handleDeleteRecord(deleting, true)}>
-              仅移除{getMeasureTypeLabel(chartType)}，保留其他测量
-            </Button>}
-          <Button className="w-full destructive" variant="danger" isDisabled={busy} onPress={() => handleDeleteRecord(deleting)}>确认删除</Button>
-          <Button variant="ghost" isDisabled={busy} onPress={dismissDelete}>保留记录</Button>
-        </Panel>
+        <DeleteRecordPanel record={deleting} busy={busy} onClose={dismissDelete}
+          metric={!overview && !showRecordForm && chartType !== 'bmi' ? chartType : undefined}
+          onDelete={onlyMetric => handleDeleteRecord(deleting, onlyMetric)} />
       )}
       {/* Forms */}
       {showRecordForm && (
@@ -487,5 +481,36 @@ function BabyDetail({ babyId }: { babyId: string }) {
         />
       )}
     </div>
+  );
+}
+
+function DeleteRecordPanel({ record, metric, busy, onClose, onDelete }: {
+  record: GrowthRecord;
+  metric?: Exclude<GrowthMetric, 'bmi'>;
+  busy: boolean;
+  onClose: () => void;
+  onDelete: (onlyMetric: boolean) => void;
+}) {
+  const [confirmAll, setConfirmAll] = useState(false);
+  const partial = metric && record[metric] != null &&
+    [record.height, record.weight, record.headCircumference].filter(value => value != null).length > 1;
+  const choosing = partial && !confirmAll;
+  const label = metric && getMeasureTypeLabel(metric);
+  return (
+    <Panel title={choosing ? '删除' + label + '记录？' : '删除整条记录'} busy={busy} onClose={onClose}>
+      <p role="status">{choosing ? record.date + ' 还记录了其他测量值。' :
+        '确定删除 ' + record.date + ' 的整条记录吗？以下测量值将全部删除。'}</p>
+      <p className="measure-review">{measurementSummary(record)}</p>
+      {choosing ? <>
+        <Button className="w-full" isDisabled={busy} onPress={() => onDelete(true)}>
+          仅移除{label}，保留其他测量
+        </Button>
+        <Button variant="ghost" className="red" isDisabled={busy} onPress={() => setConfirmAll(true)}>删除整条记录</Button>
+      </> : <>
+        {partial && <Button variant="secondary" isDisabled={busy} onPress={() => setConfirmAll(false)}>返回选择</Button>}
+        <Button className="w-full destructive" variant="danger" isDisabled={busy} onPress={() => onDelete(false)}>确认删除</Button>
+      </>}
+      <Button variant="ghost" isDisabled={busy} onPress={onClose}>保留记录</Button>
+    </Panel>
   );
 }

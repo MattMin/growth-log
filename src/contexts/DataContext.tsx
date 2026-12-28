@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { GrowthRecordCache } from '@/lib/growth-record-cache';
 import { Baby, GrowthRecord } from '@/lib/types';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
-import { changedFields, cloudRecord, profileFields, recordFields, SyncError, watchResume, writeGrowth } from '@/lib/growth-sync';
+import { changedFields, cloudRecord, mergeSavedRecord, profileFields, recordFields, SyncError, watchResume, writeGrowth } from '@/lib/growth-sync';
 import { ensureIdentity, hiddenBabies, readIds, setHidden, redeem, ImportOperation } from '@/lib/cloud-access';
 import {
   getLocalBabies, saveLocalBaby, deleteLocalBaby, getLocalGrowthRecords,
@@ -244,7 +244,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     for (;;) {
       const { data, error, count } = await sb.from('growth_records')
         .select('id,baby_id,date,version,updated_at,weight,height,head_circumference', { count: 'exact' }).eq('baby_id', babyId)
-        .order('date').order('id').range(records.length, records.length + size - 1);
+        // Keep creation order even when an edit moves a record to another date.
+        .order('created_at', { nullsFirst: true }).order('id').range(records.length, records.length + size - 1);
       if (error || !data || count == null) throw new Error('读取记录失败');
       for (const row of data) records.push(cloudRecord(row));
       if (!count) {
@@ -336,7 +337,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const result = await write(sb, action, record.babyId, original?.id, original?.version,
       original ? changedFields(fields, recordFields(original)) : fields);
     const saved = { ...record, ...result };
-    updateCache(records => [...records.filter(row => row.id !== saved.id), saved]);
+    updateCache(records => mergeSavedRecord(records, saved));
     return saved;
   };
 

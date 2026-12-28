@@ -134,6 +134,8 @@ test('review uses the latest earlier measurement for each field and skips other 
   assert.deepEqual(reviewChanges({ ...next, weight: 2.5 }, rows), ['体重从 5 变为 2.5 kg']);
   assert.deepEqual(reviewChanges(original, rows, original), []);
   assert.deepEqual(reviewChanges(next, []), []);
+  const sameDay = [{ ...next, weight: 5 }, { ...next, weight: 9 }];
+  assert.deepEqual(reviewChanges(next, sameDay), ['体重从 9 变为 95 kg']);
 });
 
 test('deletion summary identifies every recorded measurement and omits blanks', async () => {

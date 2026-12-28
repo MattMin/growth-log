@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cloudRecord, changedFields, profileFields, recordFields, SyncError, watchResume, writeGrowth } from '../src/lib/growth-sync.ts';
+import { cloudRecord, mergeSavedRecord, changedFields, profileFields, recordFields, SyncError, watchResume, writeGrowth } from '../src/lib/growth-sync.ts';
 import { applyImport, duplicateDays, planImport } from '../src/lib/measurements.ts';
 
 const original = { id:'r', babyId:'b', date:'2024-01-01', weight:5, height:60, version:3 };
@@ -104,4 +104,12 @@ test('server record version survives database mapping, CSV preview and submit', 
       changedFields(recordFields(record),recordFields(previous)))});
   assert.equal(stats.update,1);
   assert.deepEqual(calls,[{target:'b',item:'r',action:'import_update',expected:7,changes:{weight:6}}]);
+});
+
+test('cloud updates retain creation order and new records append even with smaller IDs', () => {
+  const newer = { ...original, id: 'a', weight: 6 };
+  const rows = mergeSavedRecord([original], newer);
+  const edited = { ...original, height: 62, version: 4 };
+  assert.deepEqual(mergeSavedRecord(rows, edited), [edited, newer]);
+  assert.deepEqual(rows, [original, newer]);
 });

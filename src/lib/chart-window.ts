@@ -18,3 +18,15 @@ export function closestPoint(points: { x: number; y: number }[], view: MonthWind
   });
   return best;
 }
+
+// A preset follows the newest measurement. Panning and pinching freeze the bounds.
+export function chartView(range: number | MonthWindow | undefined, latest: number | undefined, limit: number): MonthWindow {
+  if (typeof range === 'number' && latest != null && range < limit) {
+    return {
+      min: Math.max(0, latest - range),
+      max: Math.min(limit, Math.max(range, latest + 0.15)),
+    };
+  }
+  if (typeof range === 'object' && range.max <= limit) return range;
+  return { min: 0, max: limit };
+}

@@ -32,7 +32,6 @@ export default function GrowthRecordForm({ babyId, birthDate, records, focusMetr
   const [choice, setChoice] = useState<GrowthRecord | 'new'>();
   const target = choice === 'new' ? undefined : choice;
   const sameDay = record ? [] : records.filter(row => row.date === date);
-  const needsChoice = sameDay.length > 0 && !choice;
   const formId = useId();
   const [initial] = useState({ date, weight, height, headCircumference });
   const dirty = date !== initial.date || weight !== initial.weight ||
@@ -103,6 +102,11 @@ export default function GrowthRecordForm({ babyId, birthDate, records, focusMetr
   const nextField = fields.findIndex(([key], i) => i > active && target?.[key] == null);
   const invalid = (v: string) => v !== '' && (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(v) || !Number.isFinite(+v) || +v <= 0);
   const badDate = !date || date < birthDate || date > localDate();
+  const eligible = sameDay.filter(row => fields.some(([key]) => row[key] == null) &&
+    !fields.some(([key, , value]) => row[key] != null && value));
+  const needsChoice = eligible.length > 0 && !choice;
+  const addingAgain = sameDay.length > 0 && !target && !needsChoice;
+  const saveLabel = target ? '保存补充' : addingAgain ? '新增测量' : '保存记录';
   const hasValue = fields.some(([key, , value]) => target?.[key] == null && value);
 
   return (
@@ -113,7 +117,8 @@ export default function GrowthRecordForm({ babyId, birthDate, records, focusMetr
           <button type="button" disabled={saving || nextField < 0} onClick={() => refs.current[nextField]?.focus()}>下一项</button>
           <button type="button" onClick={() => refs.current[active]?.blur()}>完成</button>
         </div>
-        <Button className="w-full" type="submit" form={formId} isDisabled={saving || needsChoice || !hasValue || badDate || fields.some(f => invalid(f[2]))}>{saving ? '保存中…' : '保存记录'}</Button>
+        {needsChoice && <small className="save-hint" role="status">请选择补充已有记录或新增一次测量</small>}
+        <Button className="w-full" type="submit" form={formId} isDisabled={saving || needsChoice || !hasValue || badDate || fields.some(f => invalid(f[2]))}>{saving ? '保存中…' : saveLabel}</Button>
       </div>}>
       <form id={formId} onSubmit={handleSubmit} className="space-y-4">
         <small>{focusMetric === 'bmi' ? '同时填写身高和体重即可计算 BMI，单项也可保存。' : '至少填写一项测量值'}</small>
@@ -122,13 +127,13 @@ export default function GrowthRecordForm({ babyId, birthDate, records, focusMetr
             <Input type="date" min={birthDate} max={localDate()} value={date} onChange={e => { setDate(e.target.value); setChoice(undefined); }} required />
           </label>
           {badDate && <small role="alert">请选择出生日至今天之间的日期</small>}
-          {(sameDay.length > 0 || target) && <fieldset className="same-day">
+          {addingAgain && !eligible.length && <p role="status" className="same-day">当天已有记录，当前项目无法补充，将新增一次测量。</p>}
+          {(eligible.length > 0 || target) && <fieldset className="same-day">
             <legend>当天已有测量，请选择保存方式</legend>
             {sameDay.map((row, index) => {
               const id = row.id || row.recordName;
               const selected = target && (target.id || target.recordName) === id;
-              const blocked = fields.some(([key, , value]) => row[key] != null && value) ||
-                fields.every(([key]) => row[key] != null);
+              const blocked = !eligible.includes(row);
               return <label key={id}>
                 <input type="radio" name="save-mode" checked={!!selected} disabled={blocked && !selected}
                   onChange={() => {
@@ -137,6 +142,7 @@ export default function GrowthRecordForm({ babyId, birthDate, records, focusMetr
                     if (empty >= 0) setActive(empty);
                   }} />
                 <span>补充第 {index + 1} 条 · {measurementSummary(selected ? target : row)}
+                  {eligible.length === 1 && !blocked && <strong className="recommended">推荐</strong>}
                   {blocked && !selected && <small>（已有项目无法覆盖）</small>}</span>
               </label>;
             })}

@@ -102,7 +102,8 @@ def check(page):
         throw new Error('simulated quota error');
       };
     }""")
-    button('保存记录').click()
+    with page.expect_event('dialog'):
+        button('保存记录').click()
     assert '保存失败' in prompts[-1]
     expect(notice).to_be_empty()
     expect(field).to_have_value('10.25')

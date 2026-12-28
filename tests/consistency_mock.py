@@ -31,6 +31,7 @@ def navigation(page):
     expect(sheet).to_have_count(0)
     page.locator('details summary').first.click()
     page.locator('details').get_by_text('删除', exact=True).first.click()
+    button(page, '删除整条记录').click()
     expect(button(page, '确认删除')).to_be_visible()
     page.go_back()
     expect(button(page, '确认删除')).to_have_count(0)

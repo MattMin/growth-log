@@ -92,6 +92,7 @@ with sync_playwright() as w:
     btn('删除').wait_for()
     shot('06-list')
     btn('删除').click()
+    btn('删除整条记录').click()
     btn('确认删除').wait_for()
     url = p.url
     p.go_back()

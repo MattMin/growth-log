@@ -1,10 +1,10 @@
 'use client';
 
-import { Button } from '@heroui/react';
+import { Button, Chip } from '@heroui/react';
 import { Activity, Baby as Head, ChevronRight, Plus, Ruler, Weight } from 'lucide-react';
 import { getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
 import { useRowGesture } from './useRowGesture';
-import { intervalChange, dayGap, displayNumber, measurementRows, measurementValue, measures } from '@/lib/growth-view';
+import { changeLabel, dayGap, displayNumber, measurementRows, measurementValue, measures } from '@/lib/growth-view';
 import type { GrowthMetric, GrowthRecord } from '@/lib/types';
 
 function Spark({ rows }: { rows: GrowthRecord[] }) {
@@ -32,10 +32,9 @@ function Spark({ rows }: { rows: GrowthRecord[] }) {
 
 const icons = { height: Ruler, weight: Weight, headCircumference: Head, bmi: Activity };
 
-export default function GrowthOverview({ records, percentile, explain, onChart, onEdit, onAdd, onList }: {
+export default function GrowthOverview({ records, percentile, onChart, onEdit, onAdd, onList }: {
   records: GrowthRecord[];
   percentile: (row: GrowthRecord, type: GrowthMetric) => string;
-  explain: (type: GrowthMetric) => void;
   onChart: (type: GrowthMetric) => void;
   onEdit: (row: GrowthRecord) => void;
   onAdd: (type?: GrowthMetric) => void;
@@ -51,7 +50,7 @@ export default function GrowthOverview({ records, percentile, explain, onChart, 
           <div className="powers">
             {measures.map(type => (
               <MetricCard key={type} type={type} ordered={ordered} percentile={percentile}
-                explain={() => explain(type)} open={() => onChart(type)} add={() => onAdd(type)} />
+                open={() => onChart(type)} add={() => onAdd(type)} />
             ))}
           </div>
           <Button className="new" onPress={() => onAdd()}><Plus strokeWidth={3.5} />新增记录</Button>
@@ -80,11 +79,10 @@ export default function GrowthOverview({ records, percentile, explain, onChart, 
   );
 }
 
-function MetricCard({ type, ordered, percentile, explain, open, add }: {
+function MetricCard({ type, ordered, percentile, open, add }: {
   type: GrowthMetric;
   ordered: GrowthRecord[];
   percentile: (row: GrowthRecord, type: GrowthMetric) => string;
-  explain: () => void;
   open: () => void;
   add: () => void;
 }) {
@@ -96,26 +94,22 @@ function MetricCard({ type, ordered, percentile, explain, open, add }: {
   const number = displayNumber(value, type);
   const unit = getMeasureTypeUnit(type);
   return (
-    <div className="metric-touch">
-      <div className="button power" data-metric={type}>
-        <button {...handlers} className="metric-open" aria-label={getMeasureTypeLabel(type) + '曲线'}
-          onClick={() => tap(open)} />
+    <div {...handlers} className="metric-touch">
+      <Button variant="ghost" className="power" data-metric={type} onPress={() => tap(open)}>
         <span className="caption"><Icon />{getMeasureTypeLabel(type)}</span>
         <span className={number.length > 4 ? 'num compact' : 'num'}>
           {number}{latest && <small>{unit}</small>}
         </span>
-        {latest ? <button className="rank-help" onClick={explain}
-          aria-label={getMeasureTypeLabel(type) + '百分位说明 ' + percentile(latest, type)}>{percentile(latest, type)} ⓘ</button> :
+        {latest ? <Chip>{percentile(latest, type)}</Chip> :
           <span className="empty-measurement">长按录入{type === 'bmi' && '身高体重'}</span>}
         {type === 'height' && latest && <Spark rows={ordered} />}
         <span className="metric-delta">
           {prior != null && value != null && <>
-            {intervalChange(value, prior, type, unit, dayGap(latest.date, previous.date))}
+            {changeLabel(value, prior, type, unit)} · {dayGap(latest.date, previous.date)}
           </>}
-          {latest && <small>{latest.date.slice(0, 4) === ordered[0].date.slice(0, 4)
-            ? Number(latest.date.slice(5, 7)) + ' 月 ' + Number(latest.date.slice(8)) + ' 日' : latest.date}测量</small>}
+          {latest && latest.date !== ordered[0].date && <small>{latest.date}</small>}
         </span>
-      </div>
+      </Button>
     </div>
   );
 }

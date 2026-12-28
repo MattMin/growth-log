@@ -1,10 +1,10 @@
 'use client';
 
 import { useTheme } from '@/contexts/ThemeContext';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Button } from '@heroui/react';
 import { crosshair, useChartExplorer, useExplorerState } from './useChartExplorer';
-import { Maximize2, X, ChevronLeft, ChevronRight, Expand, RotateCcw, Shrink, ZoomIn } from 'lucide-react';
+import { Maximize2, X, ChevronLeft, ChevronRight, Ruler, RotateCcw, ZoomIn } from 'lucide-react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -20,12 +20,14 @@ import {
 import { Line } from 'react-chartjs-2';
 import type { GrowthMetric, GrowthRecord, GrowthStandard } from '@/lib/types';
 import { calculateMeasurementAge, calculatePercentile, formatPercentile, getPercentileData, getPercentileLabel, percentileKeys, getMeasureTypeLabel, getMeasureTypeUnit } from '@/lib/growth-standards';
+import { monthWindow } from '@/lib/chart-window';
 import { calendarAge } from '@/lib/calendar-age';
 import { changeLabel, displayNumber, measurementValue } from '@/lib/growth-view';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Legend, Filler);
 
 interface GrowthChartProps {
+  ref?: React.Ref<{ highlight: (key: string) => void }>;
   records: GrowthRecord[];
   birthDate: string;
   gender: 'male' | 'female';
@@ -37,10 +39,22 @@ interface GrowthChartProps {
   onSelection: (key?: string) => void;
 }
 
-export default function GrowthChart(props: GrowthChartProps) {
+export default function GrowthChart({ ref, ...props }: GrowthChartProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState(false);
   const state = useExplorerState();
+  const highlightTimer = useRef<number | undefined>(undefined);
+  const { setSelection } = state;
+  useImperativeHandle(ref, () => ({
+    highlight(key) {
+      clearTimeout(highlightTimer.current);
+      setSelection(key);
+      highlightTimer.current = window.setTimeout(() => {
+        setSelection(current => current === key ? undefined : current);
+      }, 2500);
+    },
+  }), [setSelection]);
+  useEffect(() => () => clearTimeout(highlightTimer.current), []);
   useEffect(() => {
     const sync = () => {
       if (history.state?.curveScreen) {
@@ -283,10 +297,12 @@ function Plot({ state, enlarge, onSelection, records, birthDate, gender, standar
     <div className="w-full">
       <div className="between legend">
         <small><i />{babyName}{showReference && <><i className="dash" />P50<i className="band" />P1–P99</>}</small>
-        {enlarge && <Button className="ml-auto" isIconOnly variant="ghost" aria-label="全屏查看" onPress={enlarge}><Maximize2 /></Button>}
-        <Button variant="ghost" isIconOnly aria-label={full ? '聚焦测量区间' : '完整参考范围'} onPress={onToggleRange}>
-          {full ? <Shrink /> : <Expand />}
-        </Button>
+        <div className="chart-actions">
+          <Button variant="ghost" aria-label={full ? '聚焦测量区间' : '完整参考范围'} onPress={onToggleRange}>
+            <Ruler />{full ? '测量区间' : '完整参考范围'}
+          </Button>
+          {enlarge && <Button variant="ghost" aria-label="全屏查看" onPress={enlarge}><Maximize2 />全屏</Button>}
+        </div>
       </div>
       <div className="plot" {...handlers} onContextMenu={event => event.preventDefault()}>
         <Line ref={chart} key={theme} data={chartData} options={options} plugins={[rightLabelPlugin, crosshair]}
@@ -294,23 +310,23 @@ function Plot({ state, enlarge, onSelection, records, birthDate, gender, standar
         {selected && <div className="point-bubble" aria-hidden>
           <span>{selected.date} · {calendarAge(birthDate, selected.date)}</span>
           <b>{displayNumber(selected.y, measureType)} {unit} {rank != null && ' · ' + formatPercentile(rank)}</b>
-          {index > 0 && <span>较上次 {changeLabel(selected.y, babyPoints[index - 1].y, measureType, unit)}</span>}
         </div>}
       </div>
       <div className="range-picker" role="group" aria-label="截至最近测量的时间范围">
         {[3, 6, 12, 0].map(width => {
-          const start = Math.max(0, maxDataMonth - width);
-          // Leave a little space for the newest point without clipping the start date.
-          const end = Math.min(xAxisMax, Math.max(width, maxDataMonth + 0.15));
-          const active = width ? zoomed && Math.abs(view.max - end) < 0.001 &&
-            Math.abs(view.min - start) < 0.001 : !zoomed;
+          const active = width ? zoomed && state.range === width : !zoomed;
           return <button key={width} aria-pressed={active} disabled={!!width && (!babyPoints.length || width >= xAxisMax)}
             onClick={() => {
               state.setSelection(undefined);
-              state.setRange(width ? { min: start, max: end } : undefined);
+              state.setRange(width || undefined);
             }}>{width === 12 ? '近1年' : width ? '近' + width + '个月' : '全部'}</button>;
         })}
       </div>
+      {babyPoints.length > 0 && (maxDataMonth > view.max || maxDataMonth < view.min) &&
+        <button className="return-latest" onClick={() => {
+          state.setRange(monthWindow(xAxisMax, view.max - view.min, maxDataMonth + 0.15, 1));
+          state.setSelection(babyPoints.at(-1)!.key);
+        }}>回到最新</button>}
       <div className="plot-tools" role="group" aria-label="浏览测量点"
         onKeyDown={event => {
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -323,9 +339,10 @@ function Plot({ state, enlarge, onSelection, records, birthDate, gender, standar
           onPress={() => step(-1)}><ChevronLeft /></Button>
         <output aria-live="polite">
           {selected ? <>
-            <small>{selected.date} · {selected.x.toFixed(1)} 月</small>
-            <b>{displayNumber(selected.y, measureType)} {unit}</b>
-            {rank != null && ' · ' + formatPercentile(rank)}
+            <span className="sr-only">{selected.date} · {calendarAge(birthDate, selected.date)} · {displayNumber(selected.y, measureType)} {unit}
+              {rank != null && ' · ' + formatPercentile(rank)}</span>
+            <small>第 {index + 1} / {babyPoints.length} 条</small>
+            <b>{index > 0 ? '较上次 ' + changeLabel(selected.y, babyPoints[index - 1].y, measureType, unit) : '首次测量'}</b>
           </> : !babyPoints.length ? '暂无测量点' : <>
             <b>长按查看数据</b>
             <small>{zoomed ? '左右滑动平移' : '双指缩放时间轴'}</small>

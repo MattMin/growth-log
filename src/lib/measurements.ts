@@ -155,7 +155,7 @@ export function duplicateDays(records: GrowthRecord[]) {
     if (rows) rows.push(record);
     else groups.set(record.date, [record]);
   }
-  return [...groups].filter(([, rows]) => rows.length > 1).map(([date, rows]) => {
+  return [...groups].filter(([, rows]) => rows.length > 1).sort(([a], [b]) => a.localeCompare(b)).map(([date, rows]) => {
     const conflict = fields.some(key => new Set(rows.map(r => r[key]).filter(v => v != null)).size > 1);
     const identical = rows.every(r => fields.every(key => (r[key] ?? null) === (rows[0][key] ?? null)));
     return { date, rows, kind: conflict ? '数值冲突' : identical ? '数值相同' : '字段互补' };
@@ -167,7 +167,7 @@ export function reviewChanges(next: GrowthRecord, records: GrowthRecord[], origi
   const units = { height: 'cm', weight: 'kg', headCircumference: 'cm' };
   const candidates = records.filter(row => row.babyId === next.babyId && row.date <= next.date &&
     (!original || (row.id || row.recordName) !== (original.id || original.recordName)))
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => a.date.localeCompare(b.date)).reverse();
   return fields.flatMap(key => {
     const value = next[key];
     if (value == null || value === original?.[key]) return [];

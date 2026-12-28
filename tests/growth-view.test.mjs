@@ -2,15 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { asMeasure, displayNumber, measurementRows, measurementValue } from '../src/lib/growth-view.ts';
 
-test('overview keeps partial records, repeated dates and the original order of ties', () => {
+test('overview keeps partial records, repeated dates and newest entries first within a day', () => {
   const rows = [
     { date: '2026-03-01', height: 67.25 },
     { date: '2026-06-01', weight: 8.32 },
     { date: '2026-03-01', height: 67.5 },
     { date: '2026-02-01', height: 65, weight: 6 },
   ];
-  assert.deepEqual(measurementRows(rows), [rows[1], rows[0], rows[2], rows[3]]);
-  assert.deepEqual(measurementRows(rows, 'height'), [rows[0], rows[2], rows[3]]);
+  assert.deepEqual(measurementRows(rows), [rows[1], rows[2], rows[0], rows[3]]);
+  assert.deepEqual(measurementRows(rows, 'height'), [rows[2], rows[0], rows[3]]);
+  assert.deepEqual(measurementRows(rows, 'height', true), [rows[3], rows[0], rows[2]]);
   assert.deepEqual(measurementRows(rows, 'weight', true), [rows[3], rows[1]]);
   assert.deepEqual(measurementRows(rows, 'headCircumference'), []);
   assert.equal(rows[0].height, 67.25);
@@ -63,9 +64,14 @@ test('rounded changes include units only for nonzero deltas', async () => {
   assert.equal(changeLabel(9.5, 9.52, 'weight', 'kg'), '-0.02 kg');
 });
 
-test('interval changes use grams for small weight changes only', async () => {
-  const { intervalChange } = await import('../src/lib/growth-view.ts');
-  assert.equal(intervalChange(9.52, 9.4, 'weight', 'kg', '14 天'), '14 天内增加 120 g');
-  assert.equal(intervalChange(9, 10, 'weight', 'kg', '同日'), '同日减少 1 kg');
-  assert.equal(intervalChange(14.51, 14.5, 'bmi', 'kg/m²', '7 天'), '7 天内持平');
+test('same-day change follows entry order, including partial records and backfills', async () => {
+  const { changeLabel, dayGap } = await import('../src/lib/growth-view.ts');
+  const date = '2026-03-01';
+  const rows = [{ date, weight: 9.52 }, { date, height: 81 }, { date, weight: 9.72 },
+    { date: '2026-02-01', weight: 9 }];
+  const [latest, prior] = measurementRows(rows, 'weight');
+  assert.equal(latest.weight, 9.72);
+  assert.equal(changeLabel(latest.weight, prior.weight, 'weight', 'kg'), '+0.2 kg');
+  assert.equal(dayGap(latest.date, prior.date), '同日');
+  assert.deepEqual(measurementRows(rows, 'weight', true), [rows[3], rows[0], rows[2]]);
 });

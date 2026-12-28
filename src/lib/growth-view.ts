@@ -18,8 +18,10 @@ export function measurementValue(row: GrowthRecord | undefined, type: GrowthMetr
 }
 
 export function measurementRows(records: GrowthRecord[], type?: GrowthMetric, ascending = false) {
-  return records.filter(row => !type || measurementValue(row, type) != null)
-    .sort((a, b) => ascending ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
+  // Same-day rows arrive in creation order. Reverse the entire stable sort for newest first.
+  const rows = records.filter(row => !type || measurementValue(row, type) != null)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return ascending ? rows : rows.reverse();
 }
 
 export function displayNumber(value?: number, type?: GrowthMetric) {
@@ -37,13 +39,4 @@ export function changeLabel(current: number, previous: number, type: GrowthMetri
 export function dayGap(later: string, earlier: string) {
   const days = Math.round((Date.parse(later) - Date.parse(earlier)) / 86400000);
   return days ? days + ' 天' : '同日';
-}
-
-export function intervalChange(current: number, previous: number, type: GrowthMetric, unit: string, gap: string) {
-  const grams = type === 'weight' && Math.abs(current - previous) < 1;
-  const amount = grams ? Math.round(Math.abs(current - previous) * 1000)
-    : Number(Math.abs(current - previous).toFixed(type === 'bmi' ? 1 : 2));
-  const period = gap === '同日' ? gap : gap + '内';
-  if (!amount) return period + '持平';
-  return period + (current > previous ? '增加 ' : '减少 ') + amount + ' ' + (grams ? 'g' : unit);
 }

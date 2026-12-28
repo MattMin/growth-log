@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Chart, Plugin } from 'chart.js';
-import { closestPoint, monthWindow, type MonthWindow } from '@/lib/chart-window';
+import { chartView, closestPoint, monthWindow, type MonthWindow } from '@/lib/chart-window';
 
 type Point = { key: string; x: number; y: number; date: string };
 type Touch = { x: number; y: number };
@@ -41,7 +41,7 @@ export const crosshair: Plugin<'line'> = {
 };
 
 export function useExplorerState() {
-  const [range, setRange] = useState<MonthWindow>();
+  const [range, setRange] = useState<number | MonthWindow>();
   const [selection, setSelection] = useState<string>();
   return { range, setRange, selection, setSelection };
 }
@@ -53,7 +53,7 @@ export function useChartExplorer(points: Point[], limit: number, theme: string, 
   const lastTap = useRef<{ time: number; point: Touch } | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const { range, setRange, selection, setSelection } = state;
-  const view = range && range.max <= limit ? range : { min: 0, max: limit };
+  const view = chartView(range, points.at(-1)?.x, limit);
   const span = view.max - view.min;
   const zoomed = span < limit;
   // A background refresh can insert, remove or reorder rows while the cursor is open.
@@ -70,7 +70,7 @@ export function useChartExplorer(points: Point[], limit: number, theme: string, 
   }, [index, selected, points, theme]);
 
   function move(width: number, anchor: number, fraction = 0.5) {
-    setRange(monthWindow(limit, width, anchor, fraction));
+    setRange(width >= limit ? undefined : monthWindow(limit, width, anchor, fraction));
     setSelection(undefined);
   }
 
