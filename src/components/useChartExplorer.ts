@@ -15,7 +15,7 @@ export const crosshair: Plugin<'line'> = {
     const { ctx, chartArea: area } = chart;
     const bubble = chart.canvas.parentElement?.querySelector<HTMLElement>('.point-bubble');
     if (bubble) {
-      bubble.style.left = Math.max(0, Math.min(chart.width - bubble.offsetWidth,
+      bubble.style.left = Math.max(0, Math.min(area.right - bubble.offsetWidth,
         x - bubble.offsetWidth / 2)) + 'px';
       bubble.style.top = (y > bubble.offsetHeight + 22 ? y - bubble.offsetHeight - 18 : y + 18) + 'px';
     }

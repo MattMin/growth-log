@@ -38,3 +38,12 @@ export function dayGap(later: string, earlier: string) {
   const days = Math.round((Date.parse(later) - Date.parse(earlier)) / 86400000);
   return days ? days + ' 天' : '同日';
 }
+
+export function intervalChange(current: number, previous: number, type: GrowthMetric, unit: string, gap: string) {
+  const grams = type === 'weight' && Math.abs(current - previous) < 1;
+  const amount = grams ? Math.round(Math.abs(current - previous) * 1000)
+    : Number(Math.abs(current - previous).toFixed(type === 'bmi' ? 1 : 2));
+  const period = gap === '同日' ? gap : gap + '内';
+  if (!amount) return period + '持平';
+  return period + (current > previous ? '增加 ' : '减少 ') + amount + ' ' + (grams ? 'g' : unit);
+}

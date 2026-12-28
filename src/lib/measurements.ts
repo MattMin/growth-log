@@ -161,3 +161,23 @@ export function duplicateDays(records: GrowthRecord[]) {
     return { date, rows, kind: conflict ? '数值冲突' : identical ? '数值相同' : '字段互补' };
   });
 }
+
+// Catch likely decimal/unit mistakes. This is a confirmation, not a growth standard.
+export function reviewChanges(next: GrowthRecord, records: GrowthRecord[], original?: GrowthRecord) {
+  const units = { height: 'cm', weight: 'kg', headCircumference: 'cm' };
+  const candidates = records.filter(row => row.babyId === next.babyId && row.date <= next.date &&
+    (!original || (row.id || row.recordName) !== (original.id || original.recordName)))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return fields.flatMap(key => {
+    const value = next[key];
+    if (value == null || value === original?.[key]) return [];
+    const prior = original?.[key] ?? candidates.find(row => row[key] != null)?.[key];
+    if (!prior || (value < prior * 2 && value > prior / 2)) return [];
+    return [labels[key] + '从 ' + prior + ' 变为 ' + value + ' ' + units[key]];
+  });
+}
+
+export function measurementSummary(row: GrowthRecord) {
+  return fields.flatMap(key => row[key] == null ? [] :
+    [labels[key] + ' ' + row[key] + (key === 'weight' ? ' kg' : ' cm')]).join(' · ');
+}

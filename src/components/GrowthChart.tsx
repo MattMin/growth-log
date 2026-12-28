@@ -34,6 +34,7 @@ interface GrowthChartProps {
   babyName: string;
   full: boolean;
   onToggleRange: () => void;
+  onSelection: (key?: string) => void;
 }
 
 export default function GrowthChart(props: GrowthChartProps) {
@@ -74,7 +75,7 @@ export default function GrowthChart(props: GrowthChartProps) {
   </>;
 }
 
-function Plot({ state, enlarge, records, birthDate, gender, standard, measureType, babyName, full, onToggleRange }: GrowthChartProps & { state: ReturnType<typeof useExplorerState>; enlarge?: () => void }) {
+function Plot({ state, enlarge, onSelection, records, birthDate, gender, standard, measureType, babyName, full, onToggleRange }: GrowthChartProps & { state: ReturnType<typeof useExplorerState>; enlarge?: () => void }) {
   const { theme } = useTheme();
   const dark = theme === 'dark';
   const ink = dark ? '#c4dafa' : '#445578';
@@ -97,6 +98,10 @@ function Plot({ state, enlarge, records, birthDate, gender, standard, measureTyp
   const xAxisMax = full ? Math.max(maxDataMonth, lastMonth) : maxDataMonth + 2;
   const { selected, view, index, handlers, chart, step, zoomed, canZoom, zoom, reset } =
     useChartExplorer(babyPoints, xAxisMax, theme, state);
+  const primary = Boolean(enlarge);
+  useEffect(() => {
+    if (primary) onSelection(selected?.key);
+  }, [primary, selected?.key, onSelection]);
   const showReference = full || maxDataMonth >= firstMonth;
 
   // Dragging the cursor should only redraw the crosshair, not rebuild every LMS series.
@@ -291,6 +296,20 @@ function Plot({ state, enlarge, records, birthDate, gender, standard, measureTyp
           <b>{displayNumber(selected.y, measureType)} {unit} {rank != null && ' · ' + formatPercentile(rank)}</b>
           {index > 0 && <span>较上次 {changeLabel(selected.y, babyPoints[index - 1].y, measureType, unit)}</span>}
         </div>}
+      </div>
+      <div className="range-picker" role="group" aria-label="截至最近测量的时间范围">
+        {[3, 6, 12, 0].map(width => {
+          const start = Math.max(0, maxDataMonth - width);
+          // Leave a little space for the newest point without clipping the start date.
+          const end = Math.min(xAxisMax, Math.max(width, maxDataMonth + 0.15));
+          const active = width ? zoomed && Math.abs(view.max - end) < 0.001 &&
+            Math.abs(view.min - start) < 0.001 : !zoomed;
+          return <button key={width} aria-pressed={active} disabled={!!width && (!babyPoints.length || width >= xAxisMax)}
+            onClick={() => {
+              state.setSelection(undefined);
+              state.setRange(width ? { min: start, max: end } : undefined);
+            }}>{width === 12 ? '近1年' : width ? '近' + width + '个月' : '全部'}</button>;
+        })}
       </div>
       <div className="plot-tools" role="group" aria-label="浏览测量点"
         onKeyDown={event => {

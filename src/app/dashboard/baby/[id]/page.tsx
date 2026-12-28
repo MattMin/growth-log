@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useData, useGrowthRecords } from '@/contexts/DataContext';
 import type { GrowthMetric, GrowthRecord, GrowthStandard } from '@/lib/types';
-import { Button, Chip } from '@heroui/react';
+import { Button } from '@heroui/react';
 import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, ChevronLeft, ChevronUp, Download, Plus, Settings, Star, Upload } from 'lucide-react';
 import { Options, Panel, Portrait } from '@/components/GameUI';
 import GrowthOverview from '@/components/GrowthOverview';
@@ -17,7 +17,7 @@ import GrowthRecordList from '@/components/GrowthRecordList';
 import GrowthRecordForm from '@/components/GrowthRecordForm';
 import GrowthChart from '@/components/GrowthChart';
 import { SyncError, watchResume } from '@/lib/growth-sync';
-import { csvHeaders, duplicateDays } from '@/lib/measurements';
+import { measurementSummary, csvHeaders, duplicateDays } from '@/lib/measurements';
 import CsvImport from '@/components/CsvImport';
 import BabyDetailLoading, { GrowthPlaceholder } from './loading';
 import { useGrowthNavigation } from './useGrowthNavigation';
@@ -89,6 +89,12 @@ function BabyDetail({ babyId }: { babyId: string }) {
     history.replaceState({ growth: history.state?.growth }, '', url);
   }
 
+  const [selectedKey, setSelectedKey] = useState<string>();
+  const [help, setHelp] = useState<GrowthMetric>();
+  const explain = (type: GrowthMetric) => {
+    history.pushState({ ...history.state, rankHelp: type }, '');
+    setHelp(type);
+  };
   const [switching, setSwitching] = useState(false);
   function openSwitcher() {
     history.pushState({ ...history.state, switchSheet: babyId }, '');
@@ -99,7 +105,10 @@ function BabyDetail({ babyId }: { babyId: string }) {
     if (history.state?.switchSheet === babyId) history.back();
   }
   useEffect(() => {
-    const sync = () => setSwitching(history.state?.switchSheet === babyId);
+    const sync = () => {
+      setSwitching(history.state?.switchSheet === babyId);
+      setHelp(measures.find(type => type === history.state?.rankHelp));
+    };
     sync();
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
@@ -162,11 +171,12 @@ function BabyDetail({ babyId }: { babyId: string }) {
     if (history.state?.recordSheet === babyId) history.back();
   };
 
-  const handleSaveRecord = async (record: GrowthRecord) => {
+  const handleSaveRecord = async (record: GrowthRecord, supplemental?: GrowthRecord) => {
+    const original = editingRecord ?? supplemental;
     try {
-      if (editingRecord) await updateGrowthRecord(record, editingRecord);
+      if (original) await updateGrowthRecord(record, original);
       else await addGrowthRecord(record);
-      setNotice({ message: editingRecord ? '记录已更新' : '记录已添加' });
+      setNotice({ message: original ? '记录已更新' : '记录已添加' });
     } catch (error) {
       if (error instanceof SyncError && error.reason === 'conflict') {
         if (!confirm('这条记录已被修改或删除，本次未覆盖。确定关闭草稿并重新加载？取消可保留输入以便核对。')) return false;
@@ -179,12 +189,17 @@ function BabyDetail({ babyId }: { babyId: string }) {
     return true;
   };
 
-  const handleDeleteRecord = async (record: GrowthRecord) => {
+  const handleDeleteRecord = async (record: GrowthRecord, onlyMetric = false) => {
     if (busy) return;
     setBusy(true);
     try {
-      await removeGrowthRecord(record);
-      setNotice({ message: '记录已删除' });
+      if (onlyMetric && chartType !== 'bmi') {
+        await updateGrowthRecord({ ...record, [chartType]: undefined }, record);
+        setNotice({ message: getMeasureTypeLabel(chartType) + '已移除' });
+      } else {
+        await removeGrowthRecord(record);
+        setNotice({ message: '记录已删除' });
+      }
       closeRecord();
     } catch (error) {
       alert(error instanceof SyncError ? error.message : '删除失败，请检查网络和编辑权限。');
@@ -236,6 +251,9 @@ function BabyDetail({ babyId }: { babyId: string }) {
   const canExpandRecords = chart && rows.length > RECENT_RECORD_LIMIT;
   const showAllChartRecords = canExpandRecords && recordsExpanded;
   const latest = rows[0];
+  const recent = rows.slice(0, RECENT_RECORD_LIMIT);
+  const selectedRow = chart && selectedKey ? rows.find(row => (row.id || row.recordName) === selectedKey) : undefined;
+  const showOlder = selectedRow && !showAllChartRecords && !recent.includes(selectedRow);
   const sex = baby.gender === 'male' ? '男孩' : '女孩';
   const beforeCdcBmi = (row: GrowthRecord) => standard === 'CDC' &&
     calculateMeasurementAge(baby.birthDate, row.date, 'bmi') < 24;
@@ -253,6 +271,8 @@ function BabyDetail({ babyId }: { babyId: string }) {
     if (value == null) return '—';
     return formatPercentile(calculatePercentile(value, calculateMeasurementAge(baby.birthDate, row.date, type), type, baby.gender, standard));
   };
+  const helpRow = help && measurementRows(records, help)[0];
+  const rank = help && helpRow ? percentile(helpRow, help) : '—';
   const standards = <Options label="生长标准" items={AVAILABLE_STANDARDS} value={standard} onChange={setStandard} />;
   const csv = (
     <div className="csv">
@@ -327,7 +347,7 @@ function BabyDetail({ babyId }: { babyId: string }) {
           {!snapshot?.failed && <GrowthPlaceholder />}
         </>
       ) : overview ? (
-        <GrowthOverview records={records} percentile={percentile} onAdd={type => edit(null, type)} onEdit={edit}
+        <GrowthOverview explain={explain} records={records} percentile={percentile} onAdd={type => edit(null, type)} onEdit={edit}
           onChart={type => navigate('chart', type)} onList={listRecords} />
       ) : (
         <>
@@ -340,13 +360,14 @@ function BabyDetail({ babyId }: { babyId: string }) {
                     <small>最新{getMeasureTypeLabel(chartType)}{latest && ' · ' + latest.date}</small>
                     <div className="value">
                       {displayNumber(measurementValue(latest, chartType), chartType)}<span>{getMeasureTypeUnit(chartType)}</span>
-                      {latest && <Chip>{percentile(latest, chartType)}</Chip>}
+                      {latest && <button className="rank-help" aria-label={'百分位说明 ' + percentile(latest, chartType)}
+                        onClick={() => explain(chartType)}>{percentile(latest, chartType)} ⓘ</button>}
                     </div>
                   </div>
                   <div className="std">{standards}</div>
                 </div>
                 {bmiHelp}
-                <GrowthChart key={chartType + standard + full} records={records} birthDate={baby.birthDate} gender={baby.gender} standard={standard}
+                <GrowthChart onSelection={setSelectedKey} key={chartType + standard + full} records={records} birthDate={baby.birthDate} gender={baby.gender} standard={standard}
                   measureType={chartType} babyName={baby.name} full={full} onToggleRange={() => setFull(value => !value)} />
               </section>
             ) : (
@@ -372,12 +393,29 @@ function BabyDetail({ babyId }: { babyId: string }) {
               </small>{csv}</div>}
               {!chart && bmiHelp}
               <div id="growth-records">
-                <GrowthRecordList grouped={!chart} onDelete={askDelete} rows={chart && !showAllChartRecords ? rows.slice(0, RECENT_RECORD_LIMIT) : rows}
+                {showOlder && <GrowthRecordList grouped={false} onDelete={askDelete} rows={[selectedRow]}
+                  selectedKey={selectedKey} type={chartType} percentile={percentile} onEdit={edit} />}
+                <GrowthRecordList selectedKey={chart ? selectedKey : undefined} grouped={!chart} onDelete={askDelete} rows={chart && !showAllChartRecords ? recent : rows}
                   type={chartType} percentile={percentile} onEdit={edit} />
               </div>
             </section>
           </div>
         </>
+      )}
+      {help && (
+        <Panel title="百分位说明" onClose={() => {
+          setHelp(undefined);
+          if (history.state?.rankHelp) history.back();
+        }}>
+          <h3>{getMeasureTypeLabel(help)} · {rank}</h3>
+          <p>{standard} · {sex} · {helpRow?.date} {helpRow && calendarAge(baby.birthDate, helpRow.date)}</p>
+          <p>{rank === '未满 2 岁' ? 'CDC 从 24 月龄开始提供 BMI 参考值，当前可切换 WHO 查看。'
+            : rank === '—' ? '当前标准未提供对应的参考值。'
+            : '在同龄、同性别的参考人群中，' +
+              (rank === '>P99' ? '超过 99%' : rank === '<P1' ? '不足 1%' : '约 ' + rank.slice(1) + '%') +
+              ' 的孩子该项测量值低于本次测量值。'}</p>
+          <small>百分位没有好坏之分。建议结合多次测量看变化，单次结果不能用于诊断。</small>
+        </Panel>
       )}
       {switching && (
         <Panel title="切换宝宝" onClose={closeSwitcher}>
@@ -415,6 +453,12 @@ function BabyDetail({ babyId }: { babyId: string }) {
       {deleting && (
         <Panel title="删除整条记录" busy={busy} onClose={dismissDelete}>
           <p>确定删除 {deleting.date} 的整条记录（包括所有测量值）吗？</p>
+          <p className="measure-review">{measurementSummary(deleting)}</p>
+          {!overview && !showRecordForm && chartType !== 'bmi' && deleting[chartType] != null &&
+            [deleting.height, deleting.weight, deleting.headCircumference].filter(v => v != null).length > 1 &&
+            <Button variant="secondary" isDisabled={busy} onPress={() => handleDeleteRecord(deleting, true)}>
+              仅移除{getMeasureTypeLabel(chartType)}，保留其他测量
+            </Button>}
           <Button className="w-full destructive" variant="danger" isDisabled={busy} onPress={() => handleDeleteRecord(deleting)}>确认删除</Button>
           <Button variant="ghost" isDisabled={busy} onPress={dismissDelete}>保留记录</Button>
         </Panel>

@@ -124,3 +124,20 @@ test('rapid simultaneous submissions write once and unlock after failure', async
   await submitOnce(lock, run);
   assert.equal(calls, 2);
 });
+
+test('review uses the latest earlier measurement for each field and skips other babies', async () => {
+  const { reviewChanges } = await import('../src/lib/measurements.ts');
+  const rows = [original, { ...original, babyId: 'other', weight: 95 },
+    { ...original, date: '2026-01-01', weight: 95 }];
+  const next = { babyId: 'baby', date: '2025-01-01', weight: 95 };
+  assert.deepEqual(reviewChanges(next, rows), ['体重从 5 变为 95 kg']);
+  assert.deepEqual(reviewChanges({ ...next, weight: 2.5 }, rows), ['体重从 5 变为 2.5 kg']);
+  assert.deepEqual(reviewChanges(original, rows, original), []);
+  assert.deepEqual(reviewChanges(next, []), []);
+});
+
+test('deletion summary identifies every recorded measurement and omits blanks', async () => {
+  const { measurementSummary } = await import('../src/lib/measurements.ts');
+  assert.equal(measurementSummary(original), '体重 5 kg · 身高 61 cm · 头围 41 cm');
+  assert.equal(measurementSummary({ weight: 7.3 }), '体重 7.3 kg');
+});

@@ -14,9 +14,10 @@ type Props = {
   onEdit: (row: GrowthRecord) => void;
   onDelete: (row: GrowthRecord) => void;
   grouped: boolean;
+  selectedKey?: string;
 };
 
-function RecordRow({ row, type, percentile, onEdit, onDelete, open, reveal }: Omit<Props, 'rows' | 'grouped'> & {
+function RecordRow({ row, type, percentile, onEdit, onDelete, selectedKey, open, reveal }: Omit<Props, 'rows' | 'grouped'> & {
   row: GrowthRecord; open: boolean; reveal: (show: boolean) => void;
 }) {
   const { handlers, tap } = useRowGesture(() => reveal(true), reveal);
@@ -24,7 +25,7 @@ function RecordRow({ row, type, percentile, onEdit, onDelete, open, reveal }: Om
     if (e.key === 'Escape') reveal(false);
     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) reveal(true);
   }}>
-    <button {...handlers} className="row stat" aria-expanded={open}
+    <button {...handlers} className="row stat" aria-current={selectedKey && selectedKey === (row.id || row.recordName) ? "true" : undefined} aria-expanded={open}
       onClick={() => tap(() => open ? reveal(false) : onEdit(row))}>
       <span className="flex-1">{row.date}</span>
       <strong>{displayNumber(measurementValue(row, type), type)} {getMeasureTypeUnit(type)}</strong>

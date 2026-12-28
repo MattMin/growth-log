@@ -62,3 +62,10 @@ test('rounded changes include units only for nonzero deltas', async () => {
   assert.equal(changeLabel(14.51, 14.5, 'bmi', 'kg/m²'), '持平');
   assert.equal(changeLabel(9.5, 9.52, 'weight', 'kg'), '-0.02 kg');
 });
+
+test('interval changes use grams for small weight changes only', async () => {
+  const { intervalChange } = await import('../src/lib/growth-view.ts');
+  assert.equal(intervalChange(9.52, 9.4, 'weight', 'kg', '14 天'), '14 天内增加 120 g');
+  assert.equal(intervalChange(9, 10, 'weight', 'kg', '同日'), '同日减少 1 kg');
+  assert.equal(intervalChange(14.51, 14.5, 'bmi', 'kg/m²', '7 天'), '7 天内持平');
+});
